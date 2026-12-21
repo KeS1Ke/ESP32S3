@@ -56,4 +56,4 @@ A full flash must include all four images (bootloader, partition table, app, and
 
 ## License
 
-The firmware's own source code is under the **MIT** License — see [`LICENSE`](LICENSE). Third-party decoders, bitmap fonts, and artwork carry separate licenses documented in [`assets/LICENSING.md`](assets/LICENSING.md) ([中文](assets/LICENSING.zh-CN.md)).
+The firmware's own source code is under the **MIT-NC** License — see [`LICENSE`](LICENSE). Commercial use, including internal business use by for-profit organizations, requires prior written permission. Third-party decoders, bitmap fonts, and artwork carry separate licenses documented in [`assets/LICENSING.md`](assets/LICENSING.md) ([中文](assets/LICENSING.zh-CN.md)).

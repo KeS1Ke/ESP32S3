@@ -1,16 +1,23 @@
-MIT License
+MIT Non-Commercial License (MIT-NC, strict)
+SPDX-License-Identifier: LicenseRef-MIT-NC
 
 Copyright (c) 2026 KeS1Ke
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This license covers original work by KeS1Ke in this project.
+Third-party and upstream material remains under its respective terms.
+This license does not revoke permissions already granted for earlier copies.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Permission is granted free of charge to use, copy, modify, merge, publish,
+distribute and sublicense the covered software and documentation, including
+modified versions, solely for non-commercial purposes, subject to these terms:
+
+1. Include this license and the copyright notice in all copies or substantial
+   portions. Any sublicense must preserve these conditions for the covered work.
+2. Commercial use of any part requires prior written permission from KeS1Ke.
+   Commercial use includes any use directed toward commercial advantage or
+   monetary compensation, sale, paid distribution, integration into commercial
+   products or services, and internal business use by or on behalf of a
+   for-profit organization, even when no fee is charged.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

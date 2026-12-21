@@ -1,12 +1,12 @@
 # Licensing
 
-This repository's own source code is under the MIT License — see [`../LICENSE`](../LICENSE).
+This repository's own source code is under the MIT-NC License — see [`../LICENSE`](../LICENSE).
 
-Three categories outside that MIT grant keep their own licenses or attribution terms (Chinese version: [`LICENSING.zh-CN.md`](LICENSING.zh-CN.md)):
+Three categories outside that MIT-NC grant keep their own licenses or attribution terms (Chinese version: [`LICENSING.zh-CN.md`](LICENSING.zh-CN.md)):
 
 ## Bundled Third-Party Source
 
-Unmodified unless noted; copyright notices remain in the source files. All are permissive and MIT-compatible.
+Unmodified unless noted; copyright notices remain in the source files.
 
 | File | License | Notes |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Unmodified unless noted; copyright notices remain in the source files. All are p
 
 | File | License | Notes |
 | --- | --- | --- |
-| `components/media/third_party/font/title_font8x16.h` | Project MIT | Original thin 8×16 Latin bitmaps for Audio titles |
+| `components/media/third_party/font/title_font8x16.h` | Project MIT-NC | Original thin 8×16 Latin bitmaps for Audio titles |
 | `components/media/third_party/font/jp16.bin` | Public domain | Shinonome Gothic 16 Japanese 16×16 bitmap font (firmware copy, byte-identical to SD copy) |
 | `sdcard/SYSTEM/FONT/JP16.BIN` | Public domain | Same font for the SD card; lookup order in [`docs/媒体.md`](../docs/媒体.md) |
 | `sdcard/SYSTEM/FONT/UNIGBK.BIN` | Derived from FatFS `cc936.c` (ChaN, permissive) | Unicode ↔ GBK table (174,336 B) |
