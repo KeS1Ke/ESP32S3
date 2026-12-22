@@ -199,6 +199,8 @@ int main(void)
            event_unregs == 5 && wifi_deinited == 4 && destroyed_station == 4 && locks_deleted == 4);
     control_start_error = ESP_OK;
     assert(wifi_init() == ESP_OK && s_lock);
+    assert(wifi_inited == 5 && wifi_deinited == 4);
+    assert(locks_created == 5 && locks_deleted == 4);
     wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_START, NULL);
 
     assert(wifi_connect("new", "wireless", true) == ESP_OK && connects == 1 && saves == 0);
