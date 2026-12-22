@@ -60,7 +60,7 @@ lv_obj_t *ui_button(lv_obj_t *parent, const char *text, int width, int height)
     lv_obj_set_size(button, width, height);
     lv_obj_set_style_pad_all(button, 0, 0);
     lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_radius(button, 8, 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(UI_PANEL_DEEP), 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(button, 1, 0);
@@ -77,7 +77,7 @@ lv_obj_t *ui_button(lv_obj_t *parent, const char *text, int width, int height)
     /* Child label omits local text color so it inherits from the button across states. */
     lv_obj_t *label = lv_label_create(button);
     lv_label_set_text(label, text);
-    lv_obj_set_style_text_font(label, ui_font(14), 0);
+    lv_obj_set_style_text_font(label, ui_font(12), 0);
     lv_obj_center(label);
     return button;
 }
@@ -170,10 +170,10 @@ lv_obj_t *ui_pill_bar(lv_obj_t *parent, int width, int height)
     lv_bar_set_value(bar, 0, LV_ANIM_OFF);
     lv_obj_set_style_bg_color(bar, lv_color_hex(UI_PANEL_DEEP), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+    lv_obj_set_style_radius(bar, 3, LV_PART_MAIN);
     lv_obj_set_style_bg_color(bar, lv_color_hex(UI_ACCENT), LV_PART_INDICATOR);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
-    lv_obj_set_style_radius(bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(bar, 3, LV_PART_INDICATOR);
     lv_obj_set_style_border_width(bar, 0, 0);
     return bar;
 }
@@ -217,28 +217,35 @@ static void back_event(lv_event_t *event)
 
 void ui_page_header(const char *title)
 {
-    /* Compact 44 px Material 3 Top App Bar: circular back, title, 4 Google dots, Wi-Fi. */
-    lv_obj_t *back = ui_button(ui_root, LV_SYMBOL_LEFT, 32, 32);
-    lv_obj_align(back, LV_ALIGN_TOP_LEFT, UI_MARGIN, 6);
+    /* Antigravity 38 px instrument masthead: solid backdrop, ESC pill, centered title, Wi-Fi bars. */
+    lv_obj_t *bar = lv_obj_create(ui_root);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, ui_screen_w, UI_HEADER_H - 1);
+    lv_obj_set_pos(bar, 0, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(UI_HEADER_BG), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t *back = ui_button(ui_root, "< ESC", 50, 24);
+    lv_obj_set_style_bg_color(back, lv_color_hex(UI_PANEL), 0);
+    lv_obj_set_style_radius(back, 6, 0);
+    lv_obj_align(back, LV_ALIGN_TOP_LEFT, UI_MARGIN, 7);
     lv_obj_add_event_cb(back, back_event, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *heading = ui_label(ui_root, title, 20, UI_TEXT);
-    /* Leave room for back button on left and 4 Google dots + Wi-Fi icon on right. */
-    ui_single_line_dot(heading, ui_screen_w - 118);
-    lv_obj_align(heading, LV_ALIGN_TOP_LEFT, UI_MARGIN + 40, 10);
+    lv_obj_t *heading = ui_label(ui_root, title, 14, UI_TEXT);
+    lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
+    ui_single_line_dot(heading, ui_screen_w - 130);
+    lv_obj_align(heading, LV_ALIGN_TOP_MID, 0, 11);
 
-    ui_google_dots(ui_root, 4, 6, LV_ALIGN_TOP_RIGHT, -UI_MARGIN - 44, 20);
-
-    /* Status bar Wi-Fi glyph, top-right of every inner page masthead. */
     lv_obj_t *wifi_icon = ui_wifi_status_icon_create(ui_root);
-    lv_obj_align(wifi_icon, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 15);
+    lv_obj_align(wifi_icon, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, 12);
 
     lv_obj_t *rule = ui_hairline(ui_root, ui_screen_w);
     lv_obj_align(rule, LV_ALIGN_TOP_LEFT, 0, UI_HEADER_H - 1);
 
     ui_entrance(back, 0);
     ui_entrance(heading, 20);
-    ui_entrance(rule, 40);
+    ui_entrance(rule, 30);
 }
 
 void ui_bind_rgb565(lv_image_dsc_t *desc, const uint16_t *pixels, int width, int height)
@@ -282,7 +289,8 @@ void ui_switch_style(lv_obj_t *sw)
     lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_bg_grad_dir(sw, LV_GRAD_DIR_NONE, LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-    lv_obj_set_style_bg_color(sw, lv_color_hex(UI_INK), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(UI_TEXT), LV_PART_KNOB);
+    lv_obj_set_style_bg_color(sw, lv_color_hex(UI_INK), LV_PART_KNOB | LV_STATE_CHECKED);
     lv_obj_set_style_bg_opa(sw, LV_OPA_COVER, LV_PART_KNOB);
     lv_obj_set_style_shadow_width(sw, 0, LV_PART_KNOB);
     lv_obj_set_style_pad_all(sw, -3, LV_PART_KNOB);

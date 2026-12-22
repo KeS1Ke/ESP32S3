@@ -1,41 +1,36 @@
 #include "ui_priv.h"
 
+#include <stdio.h>
+
 #include "esp_log.h"
 
 static const char *TAG = "s3media_menu";
 
-/* Desktop order, followed by the always-present Modules tile. A block whose
-   settings bit is clear is hidden here; the boot chain reads the same mask, so
-   an icon never opens a service that was skipped. */
 typedef struct {
     uint32_t module;
     ui_page_t page;
     const uint8_t *blob;
+    const char *label;
+    const char *tag;
+    uint32_t badge_color;
+    uint32_t badge_ink;
 } menu_entry_t;
 
 static const menu_entry_t menu_entries[] = {
-    {SETTINGS_MODULE_SETTING, PAGE_HOME, _binary_icon_settings_rgb565a8_start},
-    {SETTINGS_MODULE_GALLERY, PAGE_GALLERY, _binary_icon_gallery_rgb565a8_start},
-    {SETTINGS_MODULE_VIDEO, PAGE_VIDEO, _binary_icon_video_rgb565a8_start},
-    {SETTINGS_MODULE_AUDIO, PAGE_AUDIO, _binary_icon_audio_rgb565a8_start},
-    {SETTINGS_MODULE_CAMERA, PAGE_CAMERA, _binary_icon_camera_rgb565a8_start},
+    {SETTINGS_MODULE_SETTING, PAGE_HOME, _binary_icon_settings_rgb565a8_start, "SETTING", "CORE", 0xA855F7, 0xFFFFFF},
+    {SETTINGS_MODULE_GALLERY, PAGE_GALLERY, _binary_icon_gallery_rgb565a8_start, "GALLERY", "PIC", 0xCCFF00, 0x09090B},
+    {SETTINGS_MODULE_VIDEO, PAGE_VIDEO, _binary_icon_video_rgb565a8_start, "VIDEO", "AVI", 0xFF4D00, 0xFFFFFF},
+    {SETTINGS_MODULE_AUDIO, PAGE_AUDIO, _binary_icon_audio_rgb565a8_start, "AUDIO", "FLAC", 0x3B82F6, 0xFFFFFF},
+    {SETTINGS_MODULE_CAMERA, PAGE_CAMERA, _binary_icon_camera_rgb565a8_start, "CAMERA", "QVGA", 0x10B981, 0xFFFFFF},
 };
 #define MENU_ENTRY_COUNT (int)(sizeof(menu_entries) / sizeof(menu_entries[0]))
-/* One tile per block plus the Modules tile. */
 #define MENU_MAX (MENU_ENTRY_COUNT + 1)
 
-/* One image per button. The art is a Material 3 app tile -- gradient, squircle,
-   white Material-like glyph and a baked drop shadow -- composited by
-   assets/icons/make_icons.py into 66x66 RGB565A8 blobs and embedded through
-   EMBED_FILES. The picture *is* the button: ui_create_menu() keeps the button
-   itself transparent. The descriptors are static because lv_image_set_src()
-   keeps the pointer. */
 static ui_page_t menu_pages[MENU_MAX];
 static lv_image_dsc_t menu_icon_dsc[MENU_MAX];
 
-/* Icon tiles stay transparent; press dims slightly (no transform -- host LVGL). */
 static const lv_style_prop_t menu_press_props[] = {LV_STYLE_OPA, LV_STYLE_PROP_INV};
-static lv_style_transition_dsc_t menu_press_transition = {menu_press_props, NULL, lv_anim_path_ease_out, 120, 0};
+static lv_style_transition_dsc_t menu_press_transition = {menu_press_props, NULL, lv_anim_path_ease_out, 110, 0};
 
 static void menu_event(lv_event_t *event)
 {
@@ -47,128 +42,125 @@ static void menu_event(lv_event_t *event)
     ui_rebuild_requested = true;
 }
 
-/* Landscape: one row up to four tiles, otherwise two rows (3+3 for six).
-   Portrait: two columns, one to three rows centered below the 26 px top
-   At-a-Glance pill bar (horizontal pitch 74 px, vertical pitch 68 px). */
-static void menu_place(lv_obj_t *button, int index, int count, bool portrait)
+static void create_top_strip(lv_obj_t *screen)
 {
-    if (portrait) {
-        const int rows = (count + 1) / 2;
-        const int row = index / 2;
-        const int first = row * 2;
-        const int in_row = count - first < 2 ? count - first : 2;
-        const int col = index - first;
-        const int x = ((2 * col) - (in_row - 1)) * 37;
-        const int y = row * 68 - (rows - 1) * 34 + 14;
-        lv_obj_align(button, LV_ALIGN_CENTER, x, y);
-        return;
-    }
-    if (count <= 4) {
-        const int x = ((2 * index) - (count - 1)) * 37;
-        lv_obj_align(button, LV_ALIGN_BOTTOM_MID, x, -87);
-        return;
-    }
-    const int top = (count + 1) / 2;
-    const bool in_top = index < top;
-    const int idx = in_top ? index : index - top;
-    const int in_row = in_top ? top : count - top;
-    const int x = ((2 * idx) - (in_row - 1)) * 37;
-    lv_obj_align(button, LV_ALIGN_BOTTOM_MID, x, in_top ? -82 : -12);
-}
+    lv_obj_t *bar = lv_obj_create(screen);
+    lv_obj_remove_style_all(bar);
+    lv_obj_set_size(bar, ui_screen_w - 2 * UI_MARGIN, 24);
+    lv_obj_set_pos(bar, UI_MARGIN, 6);
+    lv_obj_set_style_radius(bar, 6, 0);
+    lv_obj_set_style_bg_color(bar, lv_color_hex(UI_PANEL), 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(bar, 1, 0);
+    lv_obj_set_style_border_color(bar, lv_color_hex(UI_HAIRLINE), 0);
+    lv_obj_set_style_border_opa(bar, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-static void create_top_pill(lv_obj_t *screen)
-{
-    lv_obj_t *pill = lv_obj_create(screen);
-    lv_obj_remove_style_all(pill);
-    lv_obj_set_size(pill, ui_screen_w - 24, 26);
-    lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 6);
-    lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(pill, lv_color_hex(UI_SCRIM_BG), 0);
-    lv_obj_set_style_bg_opa(pill, (lv_opa_t)191, 0);
-    lv_obj_set_style_border_width(pill, 1, 0);
-    lv_obj_set_style_border_color(pill, lv_color_hex(UI_SCRIM_BORDER), 0);
-    lv_obj_set_style_border_opa(pill, LV_OPA_COVER, 0);
-    lv_obj_clear_flag(pill, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *dot = lv_obj_create(bar);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, 8, 8);
+    lv_obj_set_style_radius(dot, 2, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(UI_ACCENT), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 8, 0);
 
-    ui_google_dots(pill, 5, 7, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t *brand = ui_label(bar, "AG // OS v2", 12, UI_TEXT);
+    lv_obj_align(brand, LV_ALIGN_LEFT_MID, 22, 0);
 
-    lv_obj_t *brand = ui_label(pill, "S3 Media", 12, 0xFFFFFF);
-    lv_obj_align(brand, LV_ALIGN_LEFT_MID, 42, 0);
+    lv_obj_t *rot = ui_label(bar, ui_auto_rotate ? "ROT:ON" : "ROT:LCK", 12, UI_TEXT_MUTED);
+    lv_obj_align(rot, LV_ALIGN_RIGHT_MID, -30, 0);
 
-    /* ui_wifi_status_icon_create paints light-surface colors (UI_ACCENT/UI_TEXT/muted grey),
-       so mount it on a compact white status chip for crisp contrast inside the dark pill. */
-    lv_obj_t *wifi_chip = lv_obj_create(pill);
-    lv_obj_remove_style_all(wifi_chip);
-    lv_obj_set_size(wifi_chip, 28, 18);
-    lv_obj_align(wifi_chip, LV_ALIGN_RIGHT_MID, -6, 0);
-    lv_obj_set_style_radius(wifi_chip, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(wifi_chip, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(wifi_chip, LV_OPA_90, 0);
-    lv_obj_clear_flag(wifi_chip, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-
-    lv_obj_t *wifi_icon = ui_wifi_status_icon_create(wifi_chip);
-    lv_obj_center(wifi_icon);
+    lv_obj_t *wifi_icon = ui_wifi_status_icon_create(bar);
+    lv_obj_align(wifi_icon, LV_ALIGN_RIGHT_MID, -8, 0);
 }
 
 void ui_create_menu(void)
 {
     lv_obj_t *screen = lv_screen_active();
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(screen, lv_color_hex(UI_MENU_FALLBACK), 0);
+    lv_obj_set_style_bg_color(screen, lv_color_hex(UI_BG_TOP), 0);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_grad_dir(screen, LV_GRAD_DIR_NONE, 0);
 
-    static lv_image_dsc_t background;
-    /* User-supplied wallpaper (assets/menu-bg-*.rgb565); no dark wash -- art is
-       already dark space and a wash muddies the accretion-disk glow. Icon tiles
-       stay readable on their own opaque squircle art. */
-    ui_bind_rgb565(&background,
-                   (const uint16_t *)(ui_screen_w == BOARD_LCD_WIDTH ? _binary_menu_bg_320x240_rgb565_start
-                                                                     : _binary_menu_bg_240x320_rgb565_start),
-                   ui_screen_w, ui_screen_h);
-    lv_obj_t *image = lv_image_create(screen);
-    lv_image_set_src(image, &background);
-    lv_obj_set_size(image, ui_screen_w, ui_screen_h);
-    lv_obj_align(image, LV_ALIGN_CENTER, 0, 0);
-    lv_obj_move_background(image);
+    create_top_strip(screen);
 
-    create_top_pill(screen);
-
-    /* Collect the visible tiles: enabled blocks in desktop order, Modules last. */
-    const uint8_t *blobs[MENU_MAX];
+    const menu_entry_t *entries[MENU_MAX];
     int count = 0;
+    int enabled_count = 0;
     for (int i = 0; i < MENU_ENTRY_COUNT; ++i) {
         if (!SETTINGS_MODULE_ON(ui_active_modules, menu_entries[i].module)) continue;
         menu_pages[count] = menu_entries[i].page;
-        blobs[count] = menu_entries[i].blob;
+        entries[count] = &menu_entries[i];
         ++count;
+        ++enabled_count;
     }
+
+    static char mod_tag[16];
+    snprintf(mod_tag, sizeof(mod_tag), "%d/5", enabled_count);
+    static menu_entry_t modules_entry;
+    modules_entry = (menu_entry_t){
+        0, PAGE_MODULES, _binary_icon_modules_rgb565a8_start, "MODULES", mod_tag, 0xF43F5E, 0xFFFFFF,
+    };
     menu_pages[count] = PAGE_MODULES;
-    blobs[count] = _binary_icon_modules_rgb565a8_start;
+    entries[count] = &modules_entry;
     ++count;
 
     const bool portrait = ui_screen_h > ui_screen_w;
+    const int cols = portrait ? 2 : (count <= 4 ? (count == 4 ? 2 : count) : 3);
+    const int rows = (count + cols - 1) / cols;
+    const int gap = 6;
+    const int area_x = UI_MARGIN;
+    const int area_y = 36;
+    const int area_w = ui_screen_w - 2 * UI_MARGIN;
+    const int area_h = ui_screen_h - area_y - UI_MARGIN;
+    const int tile_w = (area_w - (cols - 1) * gap) / cols;
+    const int tile_h = (area_h - (rows - 1) * gap) / rows;
+
     for (int i = 0; i < count; ++i) {
-        lv_obj_t *button = lv_button_create(screen);
-        lv_obj_set_size(button, portrait ? 74 : 66, 66);
-        menu_place(button, i, count, portrait);
-        /* The button is the touch target only: background, border and shadow all
-           stay off so the tile picture is the entire visual. */
-        lv_obj_set_style_bg_opa(button, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_border_width(button, 0, 0);
-        lv_obj_set_style_shadow_width(button, 0, 0);
-        lv_obj_set_style_pad_all(button, 0, 0);
-        lv_obj_set_style_outline_width(button, 0, 0);
-        lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_opa(button, LV_OPA_70, LV_STATE_PRESSED);
-        lv_obj_set_style_transition(button, &menu_press_transition, LV_STATE_PRESSED);
-        lv_obj_set_style_transition(button, &menu_press_transition, LV_STATE_DEFAULT);
-        lv_obj_add_event_cb(button, menu_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        /* lv_image is not clickable by default, so taps still reach the button. */
-        ui_bind_rgb565a8(&menu_icon_dsc[i], blobs[i], UI_ICON_EDGE, UI_ICON_EDGE);
-        lv_obj_t *icon = lv_image_create(button);
+        const int col = i % cols;
+        const int row = i / cols;
+        const int x = area_x + col * (tile_w + gap);
+        const int y = area_y + row * (tile_h + gap);
+
+        lv_obj_t *tile = lv_button_create(screen);
+        lv_obj_set_pos(tile, x, y);
+        lv_obj_set_size(tile, tile_w, tile_h);
+        lv_obj_set_style_radius(tile, UI_CARD_RADIUS, 0);
+        lv_obj_set_style_bg_color(tile, lv_color_hex(UI_PANEL), 0);
+        lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(tile, 1, 0);
+        lv_obj_set_style_border_color(tile, lv_color_hex(UI_HAIRLINE), 0);
+        lv_obj_set_style_border_opa(tile, LV_OPA_COVER, 0);
+        lv_obj_set_style_shadow_width(tile, 0, 0);
+        lv_obj_set_style_outline_width(tile, 0, 0);
+        lv_obj_set_style_pad_all(tile, 0, 0);
+        lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_opa(tile, LV_OPA_70, LV_STATE_PRESSED);
+        lv_obj_set_style_transition(tile, &menu_press_transition, LV_STATE_PRESSED);
+        lv_obj_set_style_transition(tile, &menu_press_transition, LV_STATE_DEFAULT);
+        lv_obj_add_event_cb(tile, menu_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+
+        /* Sculptural 46x46 glyph sits at (10,10) inside 66x66 blob -> align (-4,-4). */
+        ui_bind_rgb565a8(&menu_icon_dsc[i], entries[i]->blob, UI_ICON_EDGE, UI_ICON_EDGE);
+        lv_obj_t *icon = lv_image_create(tile);
         lv_image_set_src(icon, &menu_icon_dsc[i]);
-        lv_obj_center(icon);
-        ui_entrance(button, 40 + i * 45);
+        lv_obj_set_pos(icon, -4, -4);
+
+        lv_obj_t *badge = ui_label(tile, entries[i]->tag, 12, entries[i]->badge_ink);
+        lv_obj_set_style_bg_color(badge, lv_color_hex(entries[i]->badge_color), 0);
+        lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(badge, 4, 0);
+        lv_obj_set_style_pad_hor(badge, 5, 0);
+        lv_obj_set_style_pad_ver(badge, 1, 0);
+        lv_obj_align(badge, LV_ALIGN_TOP_RIGHT, -6, 6);
+
+        lv_obj_t *name = ui_label(tile, entries[i]->label, 12, UI_TEXT);
+        lv_obj_align(name, LV_ALIGN_BOTTOM_LEFT, 7, -6);
+
+        lv_obj_t *arrow = ui_label(tile, ">", 12, UI_TEXT_MUTED);
+        lv_obj_align(arrow, LV_ALIGN_BOTTOM_RIGHT, -7, -6);
+
+        ui_entrance(tile, 20 + i * 35);
     }
 }

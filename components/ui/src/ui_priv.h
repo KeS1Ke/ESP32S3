@@ -21,38 +21,40 @@ typedef enum {
     PAGE_MODULES
 } ui_page_t;
 
-/* Google Material Design 3 Light tokens + Dual Google Accent (Blue <-> Green) */
-#define UI_ACCENT          (ui_accent_cyan ? 0x0D652D : 0x1A73E8)
-#define UI_ACCENT_SOFT     (ui_accent_cyan ? 0xCEEAD6 : 0xD3E3FD)
-#define UI_ON_ACCENT_SOFT  (ui_accent_cyan ? 0x072711 : 0x041E49)
+/* Antigravity OS v2 tokens: Dual Extreme Theme (SOLAR VOID <-> ZERO-G PORCELAIN) */
+#define UI_ACCENT          0xFF4D00
+#define UI_ACCENT2         (ui_accent_cyan ? 0x2563EB : 0xCCFF00)
+#define UI_ACCENT_SOFT     (ui_accent_cyan ? 0xFFE6DC : 0x2B140A)
+#define UI_ON_ACCENT_SOFT  (ui_accent_cyan ? 0x9A2E00 : 0xFF8A50)
 
-#define UI_GOOGLE_BLUE     0x4285F4
-#define UI_GOOGLE_RED      0xEA4335
-#define UI_GOOGLE_YELLOW   0xFBBC04
-#define UI_GOOGLE_GREEN    0x34A853
+#define UI_GOOGLE_BLUE     0x3B82F6
+#define UI_GOOGLE_RED      0xFF4D00
+#define UI_GOOGLE_YELLOW   0xCCFF00
+#define UI_GOOGLE_GREEN    0x10B981
 
-#define UI_BG_TOP          0xF8FAFD
-#define UI_BG_BOTTOM       0xEFF3F8
-#define UI_PANEL           0xFFFFFF
-#define UI_PANEL_DEEP      0xE8EDF5
-#define UI_SURFACE_TONAL   0xF1F5FB
+#define UI_BG_TOP          (ui_accent_cyan ? 0xF2F2EE : 0x000000)
+#define UI_BG_BOTTOM       (ui_accent_cyan ? 0xEAEAE4 : 0x000000)
+#define UI_PANEL           (ui_accent_cyan ? 0xFFFFFF : 0x111217)
+#define UI_PANEL_DEEP      (ui_accent_cyan ? 0xE5E5DF : 0x1A1C23)
+#define UI_SURFACE_TONAL   (ui_accent_cyan ? 0xEAEAE4 : 0x161820)
+#define UI_HEADER_BG       (ui_accent_cyan ? 0xEAEAE4 : 0x090A0D)
 
-#define UI_TEXT            0x1F1F1F
-#define UI_TEXT_DIM        0x444746
-#define UI_TEXT_MUTED      0x747775
-#define UI_INK             0xFFFFFF
-#define UI_HAIRLINE        0xE0E4EB
+#define UI_TEXT            (ui_accent_cyan ? 0x09090B : 0xFAFAFA)
+#define UI_TEXT_DIM        (ui_accent_cyan ? 0x3F3F46 : 0x9CA3AF)
+#define UI_TEXT_MUTED      (ui_accent_cyan ? 0x52525B : 0x8B91A3)
+#define UI_INK             (ui_accent_cyan ? 0xFFFFFF : 0x000000)
+#define UI_HAIRLINE        (ui_accent_cyan ? 0x18181B : 0x2B2E3B)
 
-#define UI_WARNING         0xF9AB00
-#define UI_DANGER          0xD93025
+#define UI_WARNING         0xFACC15
+#define UI_DANGER          0xF43F5E
 
-#define UI_SCRIM_BG        0x1E222B
-#define UI_SCRIM_BORDER    0x3C4043
-#define UI_MENU_FALLBACK   0x0F141C
+#define UI_SCRIM_BG        0x090A0D
+#define UI_SCRIM_BORDER    0x2B2E3B
+#define UI_MENU_FALLBACK   (ui_accent_cyan ? 0xF2F2EE : 0x000000)
 
-#define UI_CARD_RADIUS     12
-#define UI_MARGIN          12
-#define UI_HEADER_H        44
+#define UI_CARD_RADIUS     10
+#define UI_MARGIN          8
+#define UI_HEADER_H        38
 
 /* The largest title the media task publishes, and therefore the size of the
    UI-owned copy of it: 320 is MEDIA_MAX_W, 16 is the one cell height the Audio

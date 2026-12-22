@@ -599,7 +599,7 @@ void ui_start(uint32_t active_modules)
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(touch, board_touch_read);
-    BaseType_t lvgl_started = xTaskCreate(lvgl_task, "lvgl", 10240, NULL, 5, NULL);
+    BaseType_t lvgl_started = xTaskCreatePinnedToCore(lvgl_task, "lvgl", 10240, NULL, 5, NULL, 1);
     if (lvgl_started != pdPASS) ESP_LOGE(TAG, "lvgl task not started");
     ESP_LOGI(TAG, "Menu ready: modules=0x%02x; touch CHSC5432 at 0x2E; orientation auto=%s",
              (unsigned)ui_modules, board_accel_ready() ? "on" : "off");

@@ -80,7 +80,7 @@ static void refresh_overlay(camera_state_t state)
 static void refresh_shot_label(void)
 {
     char text[64];
-    snprintf(text, sizeof(text), "Shots %d  %s%s%s%s", s_shot_count, s_fill_mode ? "fill" : "fit",
+    snprintf(text, sizeof(text), "EXP %03d  %s%s%s%s", s_shot_count, s_fill_mode ? "FILL" : "FIT",
              s_mirror ? "  M" : "", s_flip ? "  F" : "", s_rotate ? "  R90" : "");
     ui_set_text(s_shot_label, text);
 }
@@ -113,7 +113,14 @@ static const uint16_t *transform_frame(const camera_frame_t *f, int *out_w, int 
 {
     *out_w = f->width;
     *out_h = f->height;
-    if (!s_mirror && !s_flip && !s_rotate) return NULL;
+    if (!s_mirror && !s_flip && !s_rotate) {
+        if (s_xform_buf) {
+            heap_caps_free(s_xform_buf);
+            s_xform_buf = NULL;
+            s_xform_cap = 0;
+        }
+        return NULL;
+    }
     const size_t n = (size_t)f->width * (size_t)f->height;
     if (!s_xform_buf || s_xform_cap < n) {
         heap_caps_free(s_xform_buf);
@@ -136,17 +143,20 @@ static const uint16_t *transform_frame(const camera_frame_t *f, int *out_w, int 
             }
         }
     } else {
-        /* Mirror/flip apply in source space, then rotate 90 deg CW:
-           dst(dx,dy) with dst size h x w, dx in [0,h), dy in [0,w):
-           sx = dy, sy = h-1-dx. */
-        for (int dy = 0; dy < w; ++dy) {
-            uint16_t *drow = dst + (size_t)dy * h;
-            int sx = dy;
-            if (s_mirror) sx = w - 1 - sx;
-            for (int dx = 0; dx < h; ++dx) {
-                int sy = h - 1 - dx;
-                if (s_flip) sy = h - 1 - sy;
-                drow[dx] = src[(size_t)sy * w + sx];
+        /* 16x16 cache-blocked 90-deg CW transpose to minimize PSRAM cache misses. */
+        const int TILE = 16;
+        for (int dy0 = 0; dy0 < w; dy0 += TILE) {
+            const int dy1 = (dy0 + TILE < w) ? (dy0 + TILE) : w;
+            for (int dx0 = 0; dx0 < h; dx0 += TILE) {
+                const int dx1 = (dx0 + TILE < h) ? (dx0 + TILE) : h;
+                for (int dy = dy0; dy < dy1; ++dy) {
+                    uint16_t *drow = dst + (size_t)dy * h;
+                    const int sx = s_mirror ? (w - 1 - dy) : dy;
+                    for (int dx = dx0; dx < dx1; ++dx) {
+                        const int sy = s_flip ? dx : (h - 1 - dx);
+                        drow[dx] = src[(size_t)sy * w + sx];
+                    }
+                }
             }
         }
         *out_w = h;
@@ -285,13 +295,12 @@ void ui_camera_cycle_fit(void)
 
 static void refresh_toggle_btn(lv_obj_t *btn, bool on)
 {
-    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? UI_GOOGLE_BLUE : UI_SCRIM_BG), 0);
-    /* ~75% opacity when inactive; LV_OPA_75 is not defined in LVGL's enum. */
-    lv_obj_set_style_bg_opa(btn, on ? LV_OPA_COVER : (lv_opa_t)191, 0);
-    lv_obj_set_style_border_width(btn, on ? 0 : 1, 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(UI_SCRIM_BORDER), 0);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(on ? UI_ACCENT : 0x090A0D), 0);
+    lv_obj_set_style_bg_opa(btn, on ? LV_OPA_COVER : (lv_opa_t)210, 0);
+    lv_obj_set_style_border_width(btn, 1, 0);
+    lv_obj_set_style_border_color(btn, lv_color_hex(on ? UI_ACCENT : 0x3F3F46), 0);
     lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_color(btn, lv_color_hex(on ? 0xFFFFFF : 0xE8EAED), 0);
+    lv_obj_set_style_text_color(btn, lv_color_hex(on ? 0x000000 : 0xFAFAFA), 0);
 }
 
 static void orientation_changed(const char *what, bool on)
@@ -330,15 +339,15 @@ static void toggle_btn_cb(lv_event_t *e)
     fn();
 }
 
-static lv_obj_t *make_toggle_btn(const char *text, int x, void (*fn)(void))
+static lv_obj_t *make_toggle_btn(const char *text, int y_ofs, void (*fn)(void))
 {
     lv_obj_t *btn = lv_obj_create(ui_root);
     lv_obj_remove_style_all(btn);
-    lv_obj_set_size(btn, 44, 24);
-    lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_size(btn, 40, 22);
+    lv_obj_set_style_radius(btn, 6, 0);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, x, UI_HEADER_H + 6);
+    lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -8, y_ofs);
     lv_obj_t *lbl = lv_label_create(btn);
     lv_label_set_text(lbl, text);
     lv_obj_set_style_text_font(lbl, ui_font(12), 0);
@@ -346,6 +355,25 @@ static lv_obj_t *make_toggle_btn(const char *text, int x, void (*fn)(void))
     lv_obj_center(lbl);
     lv_obj_add_event_cb(btn, toggle_btn_cb, LV_EVENT_CLICKED, (void *)fn);
     return btn;
+}
+
+static void add_reticle_corner(lv_obj_t *parent, lv_align_t align, int x_ofs, int y_ofs)
+{
+    lv_obj_t *h = lv_obj_create(parent);
+    lv_obj_remove_style_all(h);
+    lv_obj_set_size(h, 12, 2);
+    lv_obj_set_style_bg_color(h, lv_color_hex(0xCCFF00), 0);
+    lv_obj_set_style_bg_opa(h, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(h, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(h, align, x_ofs, y_ofs);
+
+    lv_obj_t *v = lv_obj_create(parent);
+    lv_obj_remove_style_all(v);
+    lv_obj_set_size(v, 2, 12);
+    lv_obj_set_style_bg_color(v, lv_color_hex(0xCCFF00), 0);
+    lv_obj_set_style_bg_opa(v, LV_OPA_COVER, 0);
+    lv_obj_clear_flag(v, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(v, align, x_ofs, y_ofs);
 }
 
 void ui_create_camera(void)
@@ -365,13 +393,13 @@ void ui_create_camera(void)
     s_review_on = false;
     /* Keep s_review_buf across page rebuilds so K1 can show the last shot. */
 
-    ui_page_header("Camera");
+    ui_page_header("OPTICS HUD");
 
     lv_obj_t *stage = lv_obj_create(ui_root);
     lv_obj_remove_style_all(stage);
     lv_obj_set_size(stage, ui_screen_w, ui_screen_h - UI_HEADER_H);
     lv_obj_set_pos(stage, 0, UI_HEADER_H);
-    lv_obj_set_style_bg_color(stage, lv_color_hex(0x0E1116), 0);
+    lv_obj_set_style_bg_color(stage, lv_color_hex(0x050608), 0);
     lv_obj_set_style_bg_opa(stage, LV_OPA_COVER, 0);
     lv_obj_clear_flag(stage, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
@@ -404,15 +432,22 @@ void ui_create_camera(void)
     lv_obj_align(s_review_hint, LV_ALIGN_TOP_MID, 0, UI_HEADER_H + 36);
     lv_obj_add_flag(s_review_hint, LV_OBJ_FLAG_HIDDEN);
 
-    s_shot_label = ui_label(ui_root, "", 12, 0xF1F3F4);
-    ui_pill_overlay(s_shot_label, LV_OPA_80, LV_RADIUS_CIRCLE, 12, 4);
-    lv_obj_align(s_shot_label, LV_ALIGN_BOTTOM_MID, 0, -8);
+    s_shot_label = ui_label(ui_root, "", 12, 0xFF4D00);
+    ui_pill_overlay(s_shot_label, LV_OPA_80, 6, 8, 3);
+    lv_obj_align(s_shot_label, LV_ALIGN_TOP_MID, 0, UI_HEADER_H + 6);
     refresh_shot_label();
 
-    /* Compact tappable orientation row under the header (top-right). */
-    s_btn_rotate = make_toggle_btn("R90", -8, ui_camera_toggle_rotate);
-    s_btn_flip = make_toggle_btn("Flip", -56, ui_camera_toggle_flip);
-    s_btn_mirror = make_toggle_btn("Mir", -104, ui_camera_toggle_mirror);
+    /* Symmetric 4-corner optical reticle inside stage. */
+    add_reticle_corner(stage, LV_ALIGN_TOP_LEFT, 8, 8);
+    add_reticle_corner(stage, LV_ALIGN_TOP_RIGHT, -8, 8);
+    add_reticle_corner(stage, LV_ALIGN_BOTTOM_LEFT, 8, -8);
+    add_reticle_corner(stage, LV_ALIGN_BOTTOM_RIGHT, -8, -8);
+
+    /* Vertical mechanical toggle stack on right edge. */
+    const int mid_y = UI_HEADER_H / 2;
+    s_btn_mirror = make_toggle_btn("MIR", mid_y - 26, ui_camera_toggle_mirror);
+    s_btn_flip = make_toggle_btn("FLP", mid_y, ui_camera_toggle_flip);
+    s_btn_rotate = make_toggle_btn("R90", mid_y + 26, ui_camera_toggle_rotate);
     refresh_toggle_btn(s_btn_mirror, s_mirror);
     refresh_toggle_btn(s_btn_flip, s_flip);
     refresh_toggle_btn(s_btn_rotate, s_rotate);

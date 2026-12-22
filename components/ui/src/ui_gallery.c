@@ -40,8 +40,8 @@ void ui_create_gallery(void)
     const int box_h = ui_screen_h;
     const bool portrait = ui_screen_h > ui_screen_w;
 
-    /* Dark stage -- no header, no tool strip. */
-    lv_obj_set_style_bg_color(ui_root, lv_color_hex(0x0E1116), 0);
+    /* Pure black stage -- no header, no tool strip. */
+    lv_obj_set_style_bg_color(ui_root, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_grad_dir(ui_root, LV_GRAD_DIR_NONE, 0);
     lv_obj_set_style_bg_opa(ui_root, LV_OPA_COVER, 0);
 
@@ -55,9 +55,9 @@ void ui_create_gallery(void)
     lv_obj_set_size(ui_gallery_image, ui_gallery_image_dsc.header.w, ui_gallery_image_dsc.header.h);
     ui_gallery_apply_scale();
 
-    /* Floating Google Photos pill badge -- no Prev/Next/Zoom/Info touch chrome. */
-    ui_gallery_status = ui_label(ui_root, "", 12, 0xF1F3F4);
-    ui_pill_overlay(ui_gallery_status, LV_OPA_80, LV_RADIUS_CIRCLE, 12, 4);
+    /* Compact Antigravity status badge. */
+    ui_gallery_status = ui_label(ui_root, "", 12, 0xCCFF00);
+    ui_pill_overlay(ui_gallery_status, LV_OPA_80, 6, 10, 4);
     lv_obj_align(ui_gallery_status, LV_ALIGN_BOTTOM_MID, 0, -8);
 
     ui_gallery_shown_frame = -1;

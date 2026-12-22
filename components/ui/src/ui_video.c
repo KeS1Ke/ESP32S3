@@ -158,34 +158,36 @@ void ui_create_video(void)
     lv_obj_clear_flag(s_image, LV_OBJ_FLAG_CLICKABLE);
 
     /* K0 is the transport key here, so the page needs its own touch return. */
-    s_back = ui_button(ui_root, LV_SYMBOL_LEFT, 36, 36);
-    ui_pill_overlay(s_back, LV_OPA_80, LV_RADIUS_CIRCLE, 0, 0);
-    lv_obj_set_style_text_color(s_back, lv_color_hex(0xFFFFFF), 0);
+    s_back = ui_button(ui_root, "< ESC", 52, 26);
+    lv_obj_set_style_radius(s_back, 6, 0);
+    lv_obj_set_style_bg_color(s_back, lv_color_hex(0xFF4D00), 0);
+    lv_obj_set_style_border_width(s_back, 0, 0);
+    lv_obj_set_style_text_color(s_back, lv_color_hex(0x000000), 0);
     lv_obj_align(s_back, LV_ALIGN_TOP_LEFT, 8, 8);
     lv_obj_add_event_cb(s_back, video_back, LV_EVENT_CLICKED, NULL);
 
-    s_title = ui_label(ui_root, "Video", 12, 0xFFFFFF);
-    ui_pill_overlay(s_title, LV_OPA_80, LV_RADIUS_CIRCLE, 12, 5);
-    ui_single_line_dot(s_title, ui_screen_w - 68);
-    lv_obj_align(s_title, LV_ALIGN_TOP_RIGHT, -8, 12);
+    s_title = ui_label(ui_root, "Video", 12, 0xFAFAFA);
+    ui_pill_overlay(s_title, LV_OPA_80, 6, 10, 4);
+    ui_single_line_dot(s_title, ui_screen_w - 80);
+    lv_obj_align(s_title, LV_ALIGN_TOP_RIGHT, -8, 8);
 
     s_controls = lv_obj_create(ui_root);
-    lv_obj_set_size(s_controls, ui_screen_w - 16, 80);
+    lv_obj_set_size(s_controls, ui_screen_w - 16, 76);
     lv_obj_align(s_controls, LV_ALIGN_BOTTOM_MID, 0, -8);
-    /* ~85% opacity; LV_OPA_85 is not defined in LVGL's enum. */
-    ui_pill_overlay(s_controls, (lv_opa_t)217, 16, 10, 10);
+    ui_pill_overlay(s_controls, (lv_opa_t)224, 10, 10, 8);
+    lv_obj_set_style_border_color(s_controls, lv_color_hex(0xFF4D00), 0);
     lv_obj_set_style_shadow_width(s_controls, 0, 0);
     lv_obj_set_style_outline_width(s_controls, 0, 0);
     lv_obj_clear_flag(s_controls, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    s_status = ui_label(s_controls, "Opening SD...", 14, 0xFFFFFF);
+    s_status = ui_label(s_controls, "Opening SD...", 14, 0xFAFAFA);
     ui_single_line_dot(s_status, ui_screen_w - 112);
     lv_obj_align(s_status, LV_ALIGN_TOP_LEFT, 0, 0);
-    s_volume = ui_label(s_controls, "", 14, 0x8AB4F8);
+    s_volume = ui_label(s_controls, "", 14, 0xCCFF00);
     lv_obj_align(s_volume, LV_ALIGN_TOP_RIGHT, 0, 0);
-    s_hint = ui_label(s_controls, "", 12, 0xBDC1C6);
+    s_hint = ui_label(s_controls, "", 12, 0x9CA3AF);
     ui_single_line_dot(s_hint, ui_screen_w - 38);
     lv_obj_align(s_hint, LV_ALIGN_TOP_LEFT, 0, 20);
-    lv_obj_t *chord_hint = ui_label(s_controls, "Hold K0, then K1/K2", 12, 0xBDC1C6);
+    lv_obj_t *chord_hint = ui_label(s_controls, "Hold K0, then K1/K2", 12, 0x9CA3AF);
     ui_single_line_dot(chord_hint, ui_screen_w - 38);
     lv_obj_align(chord_hint, LV_ALIGN_TOP_LEFT, 0, 39);
 

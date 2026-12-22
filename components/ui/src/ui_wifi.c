@@ -190,14 +190,16 @@ static void style_wifi_row(lv_obj_t *row)
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_color_filter_opa(row, LV_OPA_TRANSP, LV_STATE_PRESSED);
     lv_obj_set_style_transform_width(row, 0, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(row, 0, 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(UI_HAIRLINE), 0);
+    lv_obj_set_style_border_opa(row, LV_OPA_COVER, 0);
     lv_obj_set_style_outline_width(row, 0, 0);
     lv_obj_set_style_outline_pad(row, -1, 0);
     lv_obj_set_style_pad_hor(row, 8, 0);
     lv_obj_set_style_pad_ver(row, 7, 0);
     lv_obj_set_style_text_color(row, lv_color_hex(UI_TEXT), 0);
     lv_obj_set_style_text_color(row, lv_color_hex(UI_ON_ACCENT_SOFT), LV_STATE_PRESSED);
-    lv_obj_set_style_text_font(row, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(row, &lv_font_montserrat_12, 0);
 }
 
 static void choose(int index)
@@ -388,7 +390,7 @@ static void page_delete(lv_event_t *e)
 
 void ui_create_wifi(void)
 {
-    ui_page_header("Wi-Fi");
+    ui_page_header("RADIO LINK");
     lv_obj_t *holder = lv_obj_create(ui_root);
     lv_obj_remove_style_all(holder);
     lv_obj_set_size(holder, 0, 0);
