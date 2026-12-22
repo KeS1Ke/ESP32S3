@@ -2,7 +2,7 @@
 
 [English](README.md) · **中文**
 
-基于 ESP-IDF 5.5.5 与 LVGL 9.2.0 的ESP32-S3 多媒体固件。主菜单采用六格 Material 3 布局（**Setting、Gallery、Video、Audio、Camera、Modules**），屏幕随 SC7A20H 重力方向在四个姿态间自动切换。
+基于 ESP-IDF 5.5.5 与 LVGL 9.2.0 的 ESP32-S3 多媒体固件。主菜单采用六格布局（**Setting、Gallery、Video、Audio、Camera、Modules**），屏幕随 SC7A20H 重力方向在四个姿态间自动切换。
 
 ## 功能概览
 
@@ -11,13 +11,13 @@
 | Setting | 设备端 Wi-Fi 配网、旋转与主题强调色设置、离线语音开关、手机控制（支持 **Scan QR** 扫码与 **Address mode**） |
 | Gallery | SD 卡图片全屏浏览、预取、缩放与删图 |
 | Video | AVI/MJPEG + PCM16 / MP3 音轨播放；K0 短按暂停/继续、K1/K2 调音量、长按 K0 + K1/K2 选片 |
-| Audio | SD 音乐（MP3/FLAC/WAV）播放、点阵滚动曲名、切歌与触摸音量条 |
+| Audio | SD 音乐（MP3/FLAC/WAV）播放、16 px 点阵滚动曲名、切歌与触摸音量条 |
 | Camera | GC0308 DVP 实时预览、预览方向开关与 JPEG 拍照存盘 |
-| Modules | 5 位模块掩码开关与 `Restart now`；关闭的图块在重启后隐藏并跳过对应启动步骤 |
+| Modules | 5 位模块掩码开关与 `APPLY & REBOOT`；关闭的图块在重启后隐藏并跳过对应启动步骤 |
 
 ## 启动链
 
-`main/main.c` 按固定 8 步启动：先报告内存与复位信息、读取 NVS 设置与模块掩码，再按掩码条件启动 Wi-Fi、媒体模块与离线语音；手机控制 HTTP 服务与 UI 始终初始化。任一步失败仅告警，不中断后续启动。
+`main/main.c` 按固定 8 步启动：先报告内存与复位信息、读取 NVS 设置与模块掩码，再按掩码条件启动 Wi-Fi、媒体模块与离线语音；手机控制 HTTP 服务默认空闲且与 UI 始终初始化。任一步失败仅告警，不中断后续启动。
 
 ```mermaid
 flowchart LR
@@ -66,7 +66,7 @@ idf.py --no-ccache build
 idf.py --no-ccache -p <PORT> flash monitor
 ```
 
-完整烧录必须写入引导程序、分区表、应用以及 `0x410000` 语音模型四段镜像，详见 [烧录与验收](docs/烧录与验收.md)。组件版本由 [`main/idf_component.yml`](main/idf_component.yml) 与 [`dependencies.lock`](dependencies.lock) 锁定。
+完整烧录必须写入引导程序、分区表、应用以及 `0x410000` 语音模型四段镜像，详见 [烧录与验收](docs/烧录与验收.md)。托管组件由 [`main/idf_component.yml`](main/idf_component.yml) 及 `camera`、`media`、`voice_control` 各组件的 `idf_component.yml` 声明，并统一锁定于 [`dependencies.lock`](dependencies.lock)。
 
 ## 许可
 

@@ -13,7 +13,7 @@ Unmodified unless noted; copyright notices remain in the source files.
 | `components/media/third_party/dr_flac.h` | Public domain or MIT-0 | FLAC decoder (mackron/dr_libs) |
 | `components/media/third_party/minimp3.h` | CC0 / public domain | MP3 decoder (lieff/minimp3) |
 | `components/media/third_party/pngle/{pngle.c,pngle.h}` | MIT | PNG decoder (kikuchan/pngle) |
-| `components/media/third_party/pngle/miniz.{c,h}` | Public domain (Unlicense) | miniz 1.15 (richgel999/miniz); local edit only renames `tinfl`/`mz_*` symbols |
+| `components/media/third_party/pngle/miniz.{c,h}` | Public domain (Unlicense) | miniz 1.15 (richgel999/miniz); `tinfl`/`mz_*` symbols are renamed via compile definitions in `components/media/CMakeLists.txt` (`miniz.c` itself is unmodified) |
 | `components/media/third_party/tjpgd/*` | ChaN TJpgDec terms (source redistributions must retain copyright notice) | JPEG decoder (ChaN) |
 | `components/media/third_party/font/font8x8_basic.h` | Public domain | IBM VGA 8×8 glyphs |
 
@@ -49,4 +49,4 @@ The six menu tiles (`icons/icon-{settings,gallery,video,audio,camera,modules}.rg
 
 ## Managed Runtime Components
 
-ESP-IDF managed components (LVGL, esp32-camera, esp-sr, esp_codec_dev, etc.), lwIP (BSD-3-Clause), and LVGL's bundled Nayuki QR Code generator (MIT) retain their own licenses; versions are locked in [`main/idf_component.yml`](../main/idf_component.yml) and [`dependencies.lock`](../dependencies.lock).
+ESP-IDF managed components (LVGL, esp32-camera, esp-sr, esp_codec_dev, etc.), lwIP (BSD-3-Clause), and LVGL's bundled Nayuki QR Code generator (MIT) retain their own licenses; dependencies are declared in [`main/idf_component.yml`](../main/idf_component.yml) and per-component `idf_component.yml` manifests (`camera`, `media`, `voice_control`), and locked in [`dependencies.lock`](../dependencies.lock).

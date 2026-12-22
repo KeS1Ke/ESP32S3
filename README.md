@@ -2,7 +2,7 @@
 
 **English** · [中文](README.zh-CN.md)
 
-Multimedia firmware for ESP32-S3, built on ESP-IDF 5.5.5 and LVGL 9.2.0. Six Material 3 tiles open **Setting, Gallery, Video, Audio, Camera, and Modules**, with four-way orientation driven by the SC7A20H accelerometer.
+Multimedia firmware for ESP32-S3, built on ESP-IDF 5.5.5 and LVGL 9.2.0. Six menu tiles open **Setting, Gallery, Video, Audio, Camera, and Modules**, with four-way orientation driven by the SC7A20H accelerometer.
 
 ## Features
 
@@ -13,7 +13,7 @@ Multimedia firmware for ESP32-S3, built on ESP-IDF 5.5.5 and LVGL 9.2.0. Six Mat
 | Video | AVI/MJPEG + PCM16 or MP3 audio; short K0 pauses/resumes, K1/K2 adjusts volume, hold K0 + K1/K2 switches clips |
 | Audio | SD music playback (MP3/FLAC/WAV), 16 px bitmap marquee title, track stepping, and touch volume slider |
 | Camera | GC0308 DVP live preview, preview transform toggles, and JPEG still capture |
-| Modules | 5-bit persisted module mask and `Restart now`; disabled tiles are hidden and their boot steps are skipped after reboot |
+| Modules | 5-bit persisted module mask and `APPLY & REBOOT`; disabled tiles are hidden and their boot steps are skipped after reboot |
 
 ## Boot Chain
 
@@ -52,7 +52,7 @@ idf.py --no-ccache build
 idf.py --no-ccache -p <PORT> flash monitor
 ```
 
-A full flash must include all four images (bootloader, partition table, app, and the `0x410000` speech model); see [`docs/烧录与验收.md`](docs/烧录与验收.md). Component versions are pinned in [`main/idf_component.yml`](main/idf_component.yml) and [`dependencies.lock`](dependencies.lock).
+A full flash must include all four images (bootloader, partition table, app, and the `0x410000` speech model); see [`docs/烧录与验收.md`](docs/烧录与验收.md). Component dependencies are declared in [`main/idf_component.yml`](main/idf_component.yml) and per-component `idf_component.yml` manifests (`camera`, `media`, `voice_control`), and pinned in [`dependencies.lock`](dependencies.lock).
 
 ## License
 

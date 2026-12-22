@@ -13,7 +13,7 @@
 | `components/media/third_party/dr_flac.h` | 公有领域或 MIT-0 | FLAC 解码器（mackron/dr_libs） |
 | `components/media/third_party/minimp3.h` | CC0 / 公有领域 | MP3 解码器（lieff/minimp3） |
 | `components/media/third_party/pngle/{pngle.c,pngle.h}` | MIT | PNG 解码器（kikuchan/pngle） |
-| `components/media/third_party/pngle/miniz.{c,h}` | 公有领域（Unlicense） | miniz 1.15（richgel999/miniz）；本地仅重命名 `tinfl`/`mz_*` 避免符号冲突 |
+| `components/media/third_party/pngle/miniz.{c,h}` | 公有领域（Unlicense） | miniz 1.15（richgel999/miniz）；通过 `components/media/CMakeLists.txt` 编译期宏重命名 `tinfl`/`mz_*` 避免与 ROM 符号冲突（不改动 `miniz.c` 源文件） |
 | `components/media/third_party/tjpgd/*` | ChaN TJpgDec 条款（再分发源码须保留版权声明） | JPEG 解码器（ChaN） |
 | `components/media/third_party/font/font8x8_basic.h` | 公有领域 | IBM VGA 8×8 字模 |
 
@@ -49,4 +49,4 @@
 
 ## 运行时第三方组件
 
-ESP-IDF 托管组件（LVGL、esp32-camera、esp-sr、esp_codec_dev 等）及 lwIP（BSD-3-Clause）、LVGL 内置 Nayuki QR Code generator（MIT）遵守各自组件随附许可，版本锁定于 [`main/idf_component.yml`](../main/idf_component.yml) 与 [`dependencies.lock`](../dependencies.lock)。
+ESP-IDF 托管组件（LVGL、esp32-camera、esp-sr、esp_codec_dev 等）及 lwIP（BSD-3-Clause）、LVGL 内置 Nayuki QR Code generator（MIT）遵守各自组件随附许可，由 [`main/idf_component.yml`](../main/idf_component.yml) 及 `camera`、`media`、`voice_control` 各组件的 `idf_component.yml` 声明，并统一锁定于 [`dependencies.lock`](../dependencies.lock)。

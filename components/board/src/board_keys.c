@@ -85,7 +85,7 @@ void board_keys_init(void)
     ESP_ERROR_CHECK(gpio_config(&k0));
 
     /* P0_0 / P0_1 → GPIO mode, input, interrupt off (we poll; leaving INT enabled
-       would yank ESP_INT/GPIO42 every key press — see docs/器件.md b6). Hold the
+       would yank ESP_INT/GPIO42 every key press — see docs/器件.md b3). Hold the
        same I2C lock pattern as board_io / audio_out. Do not touch P0_5 (PA_CTRL). */
     const uint8_t key_bits = (uint8_t)(BOARD_KEY_AW_K1_BIT | BOARD_KEY_AW_K2_BIT);
     esp_err_t err = aw_reg_rmw(0x12, key_bits, 0);       /* LED mode → GPIO */

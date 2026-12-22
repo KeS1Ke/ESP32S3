@@ -6,7 +6,7 @@ ESP32-S3 media firmware on ESP-IDF 5.5.5 + LVGL 9.2.0. The repository root is th
 
 - **One-way layering**: `components/ui` talks to `board`, `media`, `camera`, `wifi`, `settings_store`, `voice_control`, and `remote_control` exclusively through their public headers; `ui` never touches I²C, SPI, or SD files directly.
 - **Thread ownership**: Mutate LVGL widgets only on the LVGL task; serialize multi-step I²C0 transactions with `board_i2c_lock()`; SD mounting belongs exclusively to `components/board/src/board_sd.c` and runs before the first LCD SPI transfer when any media module is enabled.
-- **Language boundary**: Keep `components/ui`, `components/media`, and `components/settings_store` in pure C17. Use C++23 (`-fno-exceptions -fno-rtti`) only for RAII, hardware, storage, and protocol wrappers; expose C headers and `esp_err_t` across component boundaries.
+- **Language boundary**: Keep `components/ui`, `components/media`, `components/settings_store`, and `components/resource_guard` in pure C17. Use C++23 (`-fno-exceptions -fno-rtti`) only for RAII, hardware, storage, and protocol wrappers; expose C headers and `esp_err_t` across component boundaries (with `board_i2c_guard.hpp` as the sole C++ RAII header exception for C++ components).
 - **Explicit registration**: List every new source file, dependency, and embedded asset in the component `CMakeLists.txt` (`SRCS`, `REQUIRES`, `EMBED_FILES`).
 - **Protected trees**: Leave `managed_components/` unmodified (the `esp-sr` space-path linker fix lives in `CMakeLists.txt`). Keep `instruction/` as local, uncommitted hardware reference manuals.
 
@@ -15,7 +15,7 @@ ESP32-S3 media firmware on ESP-IDF 5.5.5 + LVGL 9.2.0. The repository root is th
 Run from the repository root:
 
 - **ESP-IDF shell**: Set `IDF_PYTHON_ENV_PATH` to the local ESP-IDF Python 3.11 venv before sourcing `export.ps1`.
-- **Build**: `idf.py --no-ccache build` (or `ninja -C build` once configured; pass `-D SDKCONFIG=build/sdkconfig.integration` when using the integration sdkconfig).
+- **Build**: `idf.py --no-ccache build` (or `ninja -C build` once configured).
 - **Full flash**: Flash all four images in `build/flash_args` (bootloader, partition table, app, and `0x410000` speech model): `idf.py -p <PORT> flash`, or from `build/`: `python -m esptool --chip esp32s3 -p <PORT> -b 460800 --before default_reset --after hard_reset write_flash @flash_args`.
 - **Serial boot capture**: Clear `dtr=False` before pulsing `rts` on native USB-Serial/JTAG, then read at `115200` baud (holding DTR low traps the chip in download mode).
 - **Verification**: Run `python tests/run_doc_sync_tests.py`, `python assets/icons/make_icons.py --check`, and relevant `python tests/run_*_tests.py` suites (full list in [`tests/README.md`](tests/README.md)).
