@@ -290,7 +290,8 @@ static long mp3_skip_id3(FILE *fp)
 audio_file_t *audio_file_open(const char *path)
 {
     const char *ext = extension_of(path);
-    audio_file_t *file = heap_caps_calloc(1, sizeof(*file), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    audio_file_t *file = heap_caps_calloc(1, sizeof(*file), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!file) file = heap_caps_calloc(1, sizeof(*file), MALLOC_CAP_8BIT);
     if (!file) return NULL;
     if (same_ext(ext, "flac")) {
         file->kind = 3;

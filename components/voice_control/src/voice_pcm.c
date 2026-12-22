@@ -17,26 +17,34 @@ static const float fir[VOICE_FIR_TAPS] = {
     -0.0005893409f, -0.0018952536f, -0.0014654534f, -0.0001766213f, 0.0008218643f,
     0.0009689392f, 0.0004120184f, -0.0003454667f
 };
+static inline float fir_eval(const float *h)
+{
+    /* Symmetric 63-tap FIR: fold pairs around tap 31 (32 multiplies, branch-free). */
+    const unsigned half = VOICE_FIR_TAPS / 2;
+    float sum = h[-(int)half] * fir[half];
+    for (unsigned i = 0; i < half; ++i) {
+        sum += (h[-(int)i] + h[-(int)(VOICE_FIR_TAPS - 1U - i)]) * fir[i];
+    }
+    return sum;
+}
+
 bool voice_pcm_push(voice_pcm_t *s, int16_t sample, int16_t *out)
 {
-    s->history[s->position] = sample;
-    float filtered = 0;
-    unsigned index = s->position;
-    for (unsigned i = 0; i < VOICE_FIR_TAPS; ++i) {
-        filtered += fir[i] * s->history[index];
-        index = index ? index - 1 : VOICE_FIR_TAPS - 1;
-    }
-    s->position = (s->position + 1) % VOICE_FIR_TAPS;
-    s->phase += 160;
-    bool emitted = s->phase >= 441;
-    if (emitted) {
-        s->phase -= 441;
-        float fraction = (160.0f - s->phase) / 160.0f;
-        float value = s->previous + (filtered - s->previous) * fraction;
-        if (value > 32767) value = 32767;
-        if (value < -32768) value = -32768;
-        *out = (int16_t)value;
-    }
-    s->previous = filtered;
-    return emitted;
+    const unsigned pos = s->position;
+    const float f = (float)sample;
+    s->history[pos] = f;
+    s->history[pos + VOICE_PCM_RING] = f;
+    s->position = (pos + 1U) & (VOICE_PCM_RING - 1U);
+    s->phase += 160U;
+    if (s->phase < 441U) return false;
+    s->phase -= 441U;
+    const unsigned prev_pos = (pos - 1U) & (VOICE_PCM_RING - 1U);
+    const float prev = fir_eval(&s->history[prev_pos + VOICE_PCM_RING]);
+    const float curr = fir_eval(&s->history[pos + VOICE_PCM_RING]);
+    const float fraction = (160.0f - (float)s->phase) * (1.0f / 160.0f);
+    float value = prev + (curr - prev) * fraction;
+    if (value > 32767.0f) value = 32767.0f;
+    if (value < -32768.0f) value = -32768.0f;
+    *out = (int16_t)value;
+    return true;
 }

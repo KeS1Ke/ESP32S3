@@ -49,6 +49,13 @@ int xTaskCreate(void (*task)(void *), const char *name, unsigned stack,
     return pdPASS;
 }
 
+int xTaskCreatePinnedToCore(void (*task)(void *), const char *name, unsigned stack,
+                            void *arg, unsigned priority, TaskHandle_t *handle, int core)
+{
+    (void)core;
+    return xTaskCreate(task, name, stack, arg, priority, handle);
+}
+
 void vTaskDelete(TaskHandle_t task)
 {
     assert(!task && !mutex.held && queued_worker);

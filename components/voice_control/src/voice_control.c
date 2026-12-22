@@ -135,7 +135,7 @@ esp_err_t voice_control_enable(bool enabled)
     }
     esp_err_t err = ESP_OK;
     if (!worker && (status.enabled || status.state == VOICE_STOPPING)) {
-        if (xTaskCreate(voice_worker, "voice", 8192, NULL, 4, &worker) != pdPASS) {
+        if (xTaskCreatePinnedToCore(voice_worker, "voice", 8192, NULL, 4, &worker, 1) != pdPASS) {
             worker = NULL;
             status.enabled = false;
             status.state = VOICE_ERROR;

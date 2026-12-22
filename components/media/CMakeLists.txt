@@ -14,8 +14,8 @@ idf_component_register(SRCS "src/media.c" "src/media_controls.c" "src/media_comm
 # miniz.c is compiled here on purpose: pngle.c only takes miniz's declarations
 # (its miniz.h defines MINIZ_HEADER_FILE_ONLY), so without this object the linker
 # silently binds tinfl_decompress/mz_crc32 to the ESP32-S3 mask ROM. That ROM
-# build is miniz 1.15 while the bundled source is 2.x -- two different decoders,
-# one of which lives inside the chip and cannot be inspected or fixed.
+# build is miniz 1.15 while the bundled source is v1.15 -- two separate copies,
+# the ROM one inside the chip that cannot be inspected or fixed.
 #
 # esp32s3.rom.ld defines those names with plain assignments (not PROVIDE), and an
 # absolute linker-script symbol beats an object-file definition: compiling miniz.c

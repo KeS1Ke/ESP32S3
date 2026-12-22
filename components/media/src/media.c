@@ -1490,7 +1490,7 @@ void media_start(i2c_master_bus_handle_t bus, i2c_master_dev_handle_t aw, bool a
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     } else {
-        media_task_handle = xTaskCreateStatic(media_task, "media", 32768, &start_args, 4, media_stack, media_tcb);
+        media_task_handle = xTaskCreateStaticPinnedToCore(media_task, "media", 32768, &start_args, 4, media_stack, media_tcb, 1);
     }
     if (media_task_handle == NULL) {
         heap_caps_free(media_stack);

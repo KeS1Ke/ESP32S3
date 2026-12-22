@@ -70,7 +70,8 @@ static esp_err_t es_fail_err;
    (the task blocks once the ring is full) still paces it against the DAC.
 
    The ring lives in PSRAM: the I2S DMA cannot read PSRAM, so the output task copies
-   from the ring into an internal staging buffer before handing it to the driver.
+   from the ring into a PSRAM staging buffer (`EXT_RAM_BSS_ATTR`) before handing
+   it to `i2s_channel_write` (which copies into its internal DMA ring).
    176 KB/s of memcpy at 44.1 kHz is nothing, and the 64 KB it costs would be a large
    slice of internal RAM. */
 #define AUDIO_RING_BYTES (64 * 1024)
@@ -469,7 +470,7 @@ bool audio_hw_init(i2c_master_bus_handle_t bus, i2c_master_dev_handle_t aw)
             ESP_LOGE(TAG, "PCM ring buffer was not created");
             return false;
         }
-        if (xTaskCreate(audio_out_task, "audio_out", 3072, NULL, AUDIO_OUT_TASK_PRIO, &out_task) != pdPASS) {
+        if (xTaskCreatePinnedToCore(audio_out_task, "audio_out", 3072, NULL, AUDIO_OUT_TASK_PRIO, &out_task, 0) != pdPASS) {
             out_task = NULL;
             ESP_LOGE(TAG, "audio output task was not started");
             return false;

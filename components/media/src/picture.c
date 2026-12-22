@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -305,6 +306,7 @@ static bool same_ext(const char *ext, const char *want)
 
 typedef struct {
     FILE *fp;
+    long pos;
     long end_pos;
     uint16_t *dst;
     int dst_w;
@@ -329,9 +331,8 @@ static uint8_t *jpeg_pool(void)
 static size_t jpeg_read(JDEC *decoder, uint8_t *buffer, size_t length)
 {
     jpeg_job_t *job = decoder->device;
-    long pos = ftell(job->fp);
-    if (pos < 0 || pos >= job->end_pos) return 0;
-    if ((long)length > job->end_pos - pos) length = (size_t)(job->end_pos - pos);
+    if (job->pos < 0 || job->pos >= job->end_pos) return 0;
+    if ((long)length > job->end_pos - job->pos) length = (size_t)(job->end_pos - job->pos);
     /* tjpgd drops a segment it has no use for by asking the input function to
        "remove data from the stream": it passes a NULL buffer (see the default
        case of its segment switch). Handing that straight to fread aborted the
@@ -339,17 +340,19 @@ static size_t jpeg_read(JDEC *decoder, uint8_t *buffer, size_t length)
        nearly every camera or phone photo. */
     if (buffer == NULL) {
         if (fseek(job->fp, (long)length, SEEK_CUR) != 0) return 0;
+        job->pos += (long)length;
         return length;
     }
-    return fread(buffer, 1, length, job->fp);
+    const size_t got = fread(buffer, 1, length, job->fp);
+    job->pos += (long)got;
+    return got;
 }
 
 static int jpeg_write(JDEC *decoder, void *bitmap, JRECT *rect)
 {
     jpeg_job_t *job = decoder->device;
     if ((++job->ticks & 15) == 0) {
-        long pos = ftell(job->fp);
-        report_progress(pos >= 0 ? pos : 0, job->end_pos);
+        report_progress(job->pos >= 0 ? job->pos : 0, job->end_pos);
         media_idle_slice();
         if (media_should_yield()) job->abort = true;
     }
@@ -373,15 +376,16 @@ static int jpeg_write(JDEC *decoder, void *bitmap, JRECT *rect)
     }
     /* Video half-resolution: each decoded pixel covers a 2x2 on the screen. */
     if (!acc_on && job->dst_w == job->map_w * 2 && job->dst_h == job->map_h * 2) {
+        const int span = right - left;
         for (int y = top; y < bottom; ++y) {
             const uint16_t *src = pixels + (size_t)(y - top) * width;
-            uint16_t *row0 = job->dst + (size_t)(y * 2) * job->dst_w + left * 2;
-            uint16_t *row1 = row0 + job->dst_w;
-            for (int x = 0; x < right - left; ++x) {
-                const int dx = x * 2;
-                const uint16_t color = bgr565_to_rgb565(src[x]);
-                row0[dx] = row0[dx + 1] = color;
-                row1[dx] = row1[dx + 1] = color;
+            uint32_t *d0 = (uint32_t *)(job->dst + (size_t)(y * 2) * job->dst_w + left * 2);
+            uint32_t *d1 = (uint32_t *)((uint16_t *)d0 + job->dst_w);
+            for (int x = 0; x < span; ++x) {
+                const uint32_t color = bgr565_to_rgb565(src[x]);
+                const uint32_t pair = color | (color << 16);
+                d0[x] = pair;
+                d1[x] = pair;
             }
         }
         return 1;
@@ -412,7 +416,8 @@ bool jpeg_decode_span(FILE *fp, long end_pos, uint16_t *dst, int box_w, int box_
 {
     uint8_t *pool = jpeg_pool();
     if (!pool || !fp || !dst) return false;
-    jpeg_job_t job = {.fp = fp, .end_pos = end_pos, .dst = dst};
+    const long start_pos = ftell(fp);
+    jpeg_job_t job = {.fp = fp, .pos = start_pos >= 0 ? start_pos : 0, .end_pos = end_pos, .dst = dst};
     JDEC *decoder = jpeg_dec;
     memset(decoder, 0, sizeof(*decoder));
     JRESULT result = jd_prepare(decoder, jpeg_read, pool, 32 * 1024, &job);
@@ -743,6 +748,8 @@ bool image_decode_file(const char *path, uint16_t *dst, int box_w, int box_h, in
         snprintf(info, info_len, "Cannot open");
         return false;
     }
+    static EXT_RAM_BSS_ATTR char s_pic_io_buf[16 * 1024];
+    (void)setvbuf(fp, s_pic_io_buf, _IOFBF, sizeof(s_pic_io_buf));
     /* Needed for the progress percentage, and worth logging on failure: a file
        that is far shorter than the copy on the PC is why "the gallery cannot
        read it" in the first place. */

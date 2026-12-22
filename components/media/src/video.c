@@ -311,6 +311,8 @@ bool video_play_file(const char *path, video_target_t *target)
         snprintf(target->info, target->info_len, "Cannot open video");
         return false;
     }
+    static EXT_RAM_BSS_ATTR char s_avi_io_buf[16 * 1024];
+    (void)setvbuf(fp, s_avi_io_buf, _IOFBF, sizeof(s_avi_io_buf));
     char riff[12];
     if (!read_full(fp, riff, 12) || memcmp(riff, "RIFF", 4) != 0 || memcmp(riff + 8, "AVI ", 4) != 0) {
         snprintf(target->info, target->info_len, "Not an AVI file");
