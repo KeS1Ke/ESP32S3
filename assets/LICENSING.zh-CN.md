@@ -1,8 +1,8 @@
 # 许可
 
-本仓库**自研源码**采用 MIT-NC 许可证，见 [`../LICENSE`](../LICENSE)。
+本仓库**自研源码**采用 MIT + NO CLAUDE License（`MITNC-1.0`）许可证，见 [`../LICENSE`](../LICENSE)。
 
-以下三类内容不在上述 MIT-NC 授权范围内，各自保留独立许可或署名要求（英文版：[`LICENSING.md`](LICENSING.md)）：
+以下三类内容不在上述 MITNC-1.0 授权范围内，各自保留独立许可或署名要求（英文版：[`LICENSING.md`](LICENSING.md)）：
 
 ## 随仓库携带的第三方源码
 
@@ -21,7 +21,7 @@
 
 | 文件 | 许可 | 说明 |
 | --- | --- | --- |
-| `components/media/third_party/font/title_font8x16.h` | 项目 MIT-NC | Audio 曲名自绘 8×16 细体拉丁字模 |
+| `components/media/third_party/font/title_font8x16.h` | 项目 MITNC-1.0 | Audio 曲名自绘 8×16 细体拉丁字模 |
 | `components/media/third_party/font/jp16.bin` | 公有领域 | 东云 Gothic 16 日文 16×16 点阵（固件嵌入副本，与卡上副本逐字节相同） |
 | `sdcard/SYSTEM/FONT/JP16.BIN` | 公有领域 | 同上（SD 卡副本）；取字顺序见 [`docs/媒体.md`](../docs/媒体.md) |
 | `sdcard/SYSTEM/FONT/UNIGBK.BIN` | 源自 FatFS `cc936.c`（ChaN，宽松许可） | Unicode ↔ GBK 对照表（174,336 B） |

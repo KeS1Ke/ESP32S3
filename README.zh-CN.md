@@ -70,4 +70,4 @@ idf.py --no-ccache -p <PORT> flash monitor
 
 ## 许可
 
-固件自研源码采用 **MIT-NC** 许可，见 [`LICENSE`](LICENSE)。商用须事先取得书面许可，包括营利性组织的内部业务使用。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)（[English](assets/LICENSING.md)）。
+固件自研源码采用 **MIT + NO CLAUDE License（`MITNC-1.0`）** 许可，见 [`LICENSE`](LICENSE)（除 Anthropic, PBC 外按 MIT 宽松条款授权）。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)（[English](assets/LICENSING.md)）。
