@@ -49,6 +49,8 @@ unsigned uxTaskGetStackHighWaterMark(TaskHandle_t handle) { assert(handle == NUL
 int main(void)
 {
     assert(resource_guard_begin(RESOURCE_REMOTE) == ESP_ERR_INVALID_STATE && !startup.held);
+    resource_guard_end();
+    assert(!startup.held);
     assert(resource_guard_init() == ESP_ERR_NO_MEM);
     create_ok = true;
     assert(resource_guard_init() == ESP_OK);
@@ -72,5 +74,7 @@ int main(void)
     available.internal_largest = 8 * 1024;
     assert(resource_guard_begin(RESOURCE_REMOTE) == ESP_OK && startup.held);
     resource_guard_end();
+    assert(!resource_memory_allows(available, (resource_feature_t)99));
+    assert(resource_guard_begin((resource_feature_t)99) == ESP_ERR_NO_MEM && !startup.held);
     puts("PASS resources: startup allocation, heap boundaries, fragmentation, release and retry");
 }

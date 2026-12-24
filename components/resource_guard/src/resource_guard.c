@@ -41,12 +41,21 @@ esp_err_t resource_guard_init(void)
     return startup ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
+static const char *feature_phase(resource_feature_t feature)
+{
+    switch (feature) {
+    case RESOURCE_VOICE:  return "voice admission";
+    case RESOURCE_REMOTE: return "remote admission";
+    default:              return "unknown admission";
+    }
+}
+
 esp_err_t resource_guard_begin(resource_feature_t feature)
 {
     if (!startup) return ESP_ERR_INVALID_STATE;
-    xSemaphoreTake(startup, portMAX_DELAY);
-    resource_guard_log(feature == RESOURCE_VOICE ? "voice admission" : "remote admission");
-    if (!resource_memory_allows(memory(), feature == RESOURCE_VOICE)) {
+    if (xSemaphoreTake(startup, portMAX_DELAY) != pdTRUE) return ESP_ERR_TIMEOUT;
+    resource_guard_log(feature_phase(feature));
+    if (!resource_memory_allows(memory(), feature)) {
         ESP_LOGW(TAG, "startup refused: insufficient heap/headroom or fragmentation");
         xSemaphoreGive(startup);
         return ESP_ERR_NO_MEM;
@@ -56,6 +65,12 @@ esp_err_t resource_guard_begin(resource_feature_t feature)
 
 void resource_guard_end(void)
 {
+    if (!startup) {
+        ESP_LOGE(TAG, "resource_guard_end called before init");
+        return;
+    }
     resource_guard_log("startup finished");
-    xSemaphoreGive(startup);
+    if (xSemaphoreGive(startup) != pdTRUE) {
+        ESP_LOGW(TAG, "resource_guard_end called without active begin");
+    }
 }
