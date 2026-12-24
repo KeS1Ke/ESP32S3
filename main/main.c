@@ -13,6 +13,7 @@ static const char *TAG = "s3media_menu";
 void app_main(void)
 {
     ESP_LOGI(TAG, "Starting S3 Media LVGL 9 orientation-aware menu (320x240 initial)");
+    if (resource_guard_init() != ESP_OK) ESP_LOGW(TAG, "resource guard init failed");
     resource_guard_boot_report();
     /* NVS first: settings_store and wifi share the default partition; both
        init paths are idempotent, and the module mask is read before any module
@@ -50,5 +51,5 @@ void app_main(void)
         ESP_LOGI(TAG, "Voice control skipped: Audio is disabled");
     }
     if (remote_control_init() != ESP_OK) ESP_LOGW(TAG, "phone control unavailable");
-    ui_start(settings.modules);
+    ui_start(&settings);
 }

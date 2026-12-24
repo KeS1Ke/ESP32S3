@@ -10,4 +10,4 @@ if __name__ == "__main__":
             ROOT / "tests/test_media_command_queue.c",
             media / "media_command_queue.c",
         ], [media])
-        print("PASS media FIFO contracts (9)")
+        print("PASS media FIFO contracts (10)")

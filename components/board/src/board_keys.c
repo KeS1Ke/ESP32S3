@@ -2,11 +2,8 @@
 #include "board_internal.h"
 
 #include "driver/gpio.h"
-#include "esp_check.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 
 static const char *TAG = "s3media_keys";
 
@@ -27,34 +24,6 @@ static uint32_t s_raw_candidate;
 static uint32_t s_release_edges; /* falling edges latched by poll */
 static int64_t s_changed_us[BOARD_KEY_COUNT]; /* each key debounces independently */
 
-static esp_err_t aw_reg_read(uint8_t reg, uint8_t *value)
-{
-    i2c_master_dev_handle_t aw = board_aw9523();
-    if (!aw) return ESP_ERR_INVALID_STATE;
-    board_i2c_lock();
-    esp_err_t err = i2c_master_transmit(aw, &reg, 1, 100);
-    if (err == ESP_OK) err = i2c_master_receive(aw, value, 1, 100);
-    board_i2c_unlock();
-    return err;
-}
-
-static esp_err_t aw_reg_rmw(uint8_t reg, uint8_t set_bits, uint8_t clear_bits)
-{
-    i2c_master_dev_handle_t aw = board_aw9523();
-    if (!aw) return ESP_ERR_INVALID_STATE;
-    uint8_t current = 0;
-    board_i2c_lock();
-    esp_err_t err = i2c_master_transmit(aw, &reg, 1, 100);
-    if (err == ESP_OK) err = i2c_master_receive(aw, &current, 1, 100);
-    if (err == ESP_OK) {
-        const uint8_t updated = (uint8_t)((current | set_bits) & (uint8_t)~clear_bits);
-        const uint8_t packet[2] = {reg, updated};
-        err = i2c_master_transmit(aw, packet, sizeof(packet), 100);
-    }
-    board_i2c_unlock();
-    return err;
-}
-
 static uint32_t sample_raw(uint32_t *valid)
 {
     uint32_t mask = 0;
@@ -63,7 +32,7 @@ static uint32_t sample_raw(uint32_t *valid)
     if (gpio_get_level(BOARD_KEY_GPIO_K0) == 0) mask |= BOARD_KEY_MASK(BOARD_KEY_K0);
 
     uint8_t p0_in = 0xff;
-    if (aw_reg_read(0x00, &p0_in) == ESP_OK) {
+    if (board_aw9523_read(BOARD_AW9523_REG_IN_P0, &p0_in) == ESP_OK) {
         *valid |= BOARD_KEY_MASK(BOARD_KEY_K1) | BOARD_KEY_MASK(BOARD_KEY_K2);
         if ((p0_in & BOARD_KEY_AW_K1_BIT) == 0) mask |= BOARD_KEY_MASK(BOARD_KEY_K1);
         if ((p0_in & BOARD_KEY_AW_K2_BIT) != 0) mask |= BOARD_KEY_MASK(BOARD_KEY_K2);
@@ -88,9 +57,9 @@ void board_keys_init(void)
        would yank ESP_INT/GPIO42 every key press — see docs/器件.md b3). Hold the
        same I2C lock pattern as board_io / audio_out. Do not touch P0_5 (PA_CTRL). */
     const uint8_t key_bits = (uint8_t)(BOARD_KEY_AW_K1_BIT | BOARD_KEY_AW_K2_BIT);
-    esp_err_t err = aw_reg_rmw(0x12, key_bits, 0);       /* LED mode → GPIO */
-    if (err == ESP_OK) err = aw_reg_rmw(0x04, key_bits, 0); /* cfg → input */
-    if (err == ESP_OK) err = aw_reg_rmw(0x06, key_bits, 0); /* INT disable */
+    esp_err_t err = board_aw9523_rmw(BOARD_AW9523_REG_LED_P0, key_bits, 0);     /* LED mode → GPIO */
+    if (err == ESP_OK) err = board_aw9523_rmw(BOARD_AW9523_REG_CFG_P0, key_bits, 0); /* cfg → input */
+    if (err == ESP_OK) err = board_aw9523_rmw(BOARD_AW9523_REG_INT_P0, key_bits, 0); /* INT disable */
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "AW9523 key pins not configured (%s); K1/K2 unavailable", esp_err_to_name(err));
     }

@@ -8,15 +8,12 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
-/* grab/release/info are provided by components/camera. A host backend existed
-   in the removed simulator. The GNU weak fallbacks that used to
-   live here shadowed those implementations at archive-link time, so they are gone. */
-
 static const char *TAG = "s3media_camera";
 
 #define UI_CAMERA_REFRESH_MS 33
 #define UI_CAMERA_FLASH_MS 150
 
+static lv_timer_t *s_timer;
 static lv_obj_t *s_preview;
 static lv_obj_t *s_overlay;
 static lv_obj_t *s_shot_label;
@@ -37,8 +34,7 @@ static bool s_review_on;
 static uint16_t *s_review_buf;
 static int s_review_w;
 static int s_review_h;
-/* Orientation (UI-side pixel remap; GC0308 mount direction is unknown until
-   tested on hardware, so these are user toggles, HAL untouched). */
+/* UI-side preview pixel remap toggles (HAL frame orientation stays untouched). */
 static bool s_mirror;  /* horizontal */
 static bool s_flip;    /* vertical */
 static bool s_rotate;  /* 90 deg clockwise, for portrait */
@@ -205,7 +201,7 @@ static bool copy_camera_frame(uint32_t last_seq, uint16_t **storage, camera_fram
 static void camera_tick(lv_timer_t *timer)
 {
     (void)timer;
-    if (ui_page != PAGE_CAMERA) return;
+    if (ui_page != PAGE_CAMERA || !s_preview) return;
 
     media_camera_info_t capture;
     media_camera_info(&capture);
@@ -257,7 +253,7 @@ static void camera_tick(lv_timer_t *timer)
 
 void ui_camera_toggle_review(void)
 {
-    if (ui_page != PAGE_CAMERA) return;
+    if (ui_page != PAGE_CAMERA || !s_preview) return;
     if (!s_review_on) {
         /* Only a thumbnail registered on capture completion counts. A live
            preview frame is not a shot, so K1 must not freeze s_held here. */
@@ -286,7 +282,7 @@ void ui_camera_toggle_review(void)
 
 void ui_camera_cycle_fit(void)
 {
-    if (ui_page != PAGE_CAMERA) return;
+    if (ui_page != PAGE_CAMERA || !s_preview) return;
     s_fill_mode = !s_fill_mode;
     apply_stage_scale(s_preview, &s_preview_dsc, s_fill_mode);
     refresh_shot_label();
@@ -318,28 +314,33 @@ static void orientation_changed(const char *what, bool on)
 void ui_camera_toggle_mirror(void)
 {
     s_mirror = !s_mirror;
-    if (ui_page == PAGE_CAMERA) orientation_changed("mirror", s_mirror);
+    if (ui_page == PAGE_CAMERA && s_btn_mirror) orientation_changed("mirror", s_mirror);
 }
 
 void ui_camera_toggle_flip(void)
 {
     s_flip = !s_flip;
-    if (ui_page == PAGE_CAMERA) orientation_changed("flip", s_flip);
+    if (ui_page == PAGE_CAMERA && s_btn_flip) orientation_changed("flip", s_flip);
 }
 
 void ui_camera_toggle_rotate(void)
 {
     s_rotate = !s_rotate;
-    if (ui_page == PAGE_CAMERA) orientation_changed("rotate90", s_rotate);
+    if (ui_page == PAGE_CAMERA && s_btn_rotate) orientation_changed("rotate90", s_rotate);
 }
+
+typedef enum { CAM_TOGGLE_MIRROR = 0, CAM_TOGGLE_FLIP, CAM_TOGGLE_ROTATE } cam_toggle_t;
 
 static void toggle_btn_cb(lv_event_t *e)
 {
-    void (*fn)(void) = (void (*)(void))lv_event_get_user_data(e);
-    fn();
+    switch ((cam_toggle_t)(intptr_t)lv_event_get_user_data(e)) {
+    case CAM_TOGGLE_MIRROR: ui_camera_toggle_mirror(); break;
+    case CAM_TOGGLE_FLIP: ui_camera_toggle_flip(); break;
+    case CAM_TOGGLE_ROTATE: ui_camera_toggle_rotate(); break;
+    }
 }
 
-static lv_obj_t *make_toggle_btn(const char *text, int y_ofs, void (*fn)(void))
+static lv_obj_t *make_toggle_btn(const char *text, int y_ofs, cam_toggle_t which)
 {
     lv_obj_t *btn = lv_obj_create(ui_root);
     lv_obj_remove_style_all(btn);
@@ -347,13 +348,13 @@ static lv_obj_t *make_toggle_btn(const char *text, int y_ofs, void (*fn)(void))
     lv_obj_set_style_radius(btn, 6, 0);
     lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -8, y_ofs);
+    lv_obj_align(btn, LV_ALIGN_RIGHT_MID, -UI_MARGIN, y_ofs);
     lv_obj_t *lbl = lv_label_create(btn);
     lv_label_set_text(lbl, text);
     lv_obj_set_style_text_font(lbl, ui_font(12), 0);
     lv_obj_clear_flag(lbl, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_center(lbl);
-    lv_obj_add_event_cb(btn, toggle_btn_cb, LV_EVENT_CLICKED, (void *)fn);
+    lv_obj_add_event_cb(btn, toggle_btn_cb, LV_EVENT_CLICKED, (void *)(intptr_t)which);
     return btn;
 }
 
@@ -376,10 +377,13 @@ static void add_reticle_corner(lv_obj_t *parent, lv_align_t align, int x_ofs, in
     lv_obj_align(v, align, x_ofs, y_ofs);
 }
 
-void ui_create_camera(void)
+void ui_camera_leave_before_clean(bool switching)
 {
-    s_have_held = false;
-    s_last_seq = 0;
+    (void)switching;
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
     s_preview = NULL;
     s_overlay = NULL;
     s_shot_label = NULL;
@@ -391,7 +395,34 @@ void ui_create_camera(void)
     s_btn_rotate = NULL;
     s_flash_until_us = 0;
     s_review_on = false;
-    /* Keep s_review_buf across page rebuilds so K1 can show the last shot. */
+}
+
+void ui_camera_leave_after_clean(bool switching)
+{
+    lv_image_cache_drop(&s_preview_dsc);
+    lv_image_cache_drop(&s_review_dsc);
+    memset(&s_preview_dsc, 0, sizeof(s_preview_dsc));
+    memset(&s_review_dsc, 0, sizeof(s_review_dsc));
+    if (!switching) {
+        /* Orientation rebuild on Camera: preserve s_review_buf so K1 still shows the last shot. */
+        return;
+    }
+    heap_caps_free(s_frame_copy);
+    s_frame_copy = NULL;
+    heap_caps_free(s_xform_buf);
+    s_xform_buf = NULL;
+    s_xform_cap = 0;
+    heap_caps_free(s_review_buf);
+    s_review_buf = NULL;
+    s_review_w = s_review_h = 0;
+    s_have_held = false;
+    memset(&s_held, 0, sizeof(s_held));
+}
+
+void ui_camera_enter(void)
+{
+    s_have_held = false;
+    s_last_seq = 0;
 
     ui_page_header("OPTICS HUD");
 
@@ -432,7 +463,7 @@ void ui_create_camera(void)
     lv_obj_align(s_review_hint, LV_ALIGN_TOP_MID, 0, UI_HEADER_H + 36);
     lv_obj_add_flag(s_review_hint, LV_OBJ_FLAG_HIDDEN);
 
-    s_shot_label = ui_label(ui_root, "", 12, 0xFF4D00);
+    s_shot_label = ui_label(ui_root, "", 12, UI_ACCENT);
     ui_pill_overlay(s_shot_label, LV_OPA_80, 6, 8, 3);
     lv_obj_align(s_shot_label, LV_ALIGN_TOP_MID, 0, UI_HEADER_H + 6);
     refresh_shot_label();
@@ -445,9 +476,9 @@ void ui_create_camera(void)
 
     /* Vertical mechanical toggle stack on right edge. */
     const int mid_y = UI_HEADER_H / 2;
-    s_btn_mirror = make_toggle_btn("MIR", mid_y - 26, ui_camera_toggle_mirror);
-    s_btn_flip = make_toggle_btn("FLP", mid_y, ui_camera_toggle_flip);
-    s_btn_rotate = make_toggle_btn("R90", mid_y + 26, ui_camera_toggle_rotate);
+    s_btn_mirror = make_toggle_btn("MIR", mid_y - 26, CAM_TOGGLE_MIRROR);
+    s_btn_flip = make_toggle_btn("FLP", mid_y, CAM_TOGGLE_FLIP);
+    s_btn_rotate = make_toggle_btn("R90", mid_y + 26, CAM_TOGGLE_ROTATE);
     refresh_toggle_btn(s_btn_mirror, s_mirror);
     refresh_toggle_btn(s_btn_flip, s_flip);
     refresh_toggle_btn(s_btn_rotate, s_rotate);
@@ -464,21 +495,6 @@ void ui_create_camera(void)
 
     refresh_overlay(camera_state());
 
-    ui_camera_timer = lv_timer_create(camera_tick, UI_CAMERA_REFRESH_MS, NULL);
+    s_timer = lv_timer_create(camera_tick, UI_CAMERA_REFRESH_MS, NULL);
     ESP_LOGI(TAG, "Camera page (preview %d ms; keys owned by shell)", UI_CAMERA_REFRESH_MS);
-}
-
-/* Called by the LVGL shell after its image widgets have been deleted. */
-void ui_camera_release_resources(void)
-{
-    lv_image_cache_drop(&s_preview_dsc);
-    lv_image_cache_drop(&s_review_dsc);
-    heap_caps_free(s_frame_copy); s_frame_copy = NULL;
-    heap_caps_free(s_xform_buf); s_xform_buf = NULL; s_xform_cap = 0;
-    heap_caps_free(s_review_buf); s_review_buf = NULL;
-    s_review_w = s_review_h = 0;
-    s_have_held = s_review_on = false;
-    memset(&s_held, 0, sizeof(s_held));
-    memset(&s_preview_dsc, 0, sizeof(s_preview_dsc));
-    memset(&s_review_dsc, 0, sizeof(s_review_dsc));
 }

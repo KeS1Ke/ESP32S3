@@ -3,12 +3,14 @@
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
-#include "esp_err.h"  /* esp_err_t, esp_err_to_name */
+#include "esp_err.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "s3media_lcd";
 
@@ -16,8 +18,9 @@ static esp_lcd_panel_handle_t panel;
 static esp_lcd_panel_io_handle_t panel_io;
 static lv_display_t *bound_display;
 static int pending_flushes;
-/* Task to wake when the last queued transfer retires (see color_done). */
-static TaskHandle_t flush_waiter;
+/* Binary semaphore signalled when the last queued transfer retires (see color_done).
+   Using a dedicated semaphore avoids occupying LVGL's direct-to-task notification slot. */
+static SemaphoreHandle_t flush_done_sem;
 
 static bool color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)
 {
@@ -31,21 +34,19 @@ static bool color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data
        The release below pairs with the acquire loads in both waiters. */
     if (bound_display) lv_display_flush_ready(bound_display);
     BaseType_t woken = pdFALSE;
-    if (__atomic_sub_fetch(&pending_flushes, 1, __ATOMIC_RELEASE) == 0) {
-        TaskHandle_t waiter = __atomic_load_n(&flush_waiter, __ATOMIC_RELAXED);
-        /* Waking the waiter here rather than letting it poll is worth the handle: a
-           poll can only sleep whole ticks, and a tick is 10 ms at CONFIG_FREERTOS_HZ=100,
-           so every 32-line chunk of a repaint used to cost up to a tick of dead time
-           after its own transfer had already finished. */
-        if (waiter) vTaskNotifyGiveFromISR(waiter, &woken);
+    if (__atomic_sub_fetch(&pending_flushes, 1, __ATOMIC_RELEASE) == 0 && flush_done_sem) {
+        /* Waking the waiter from ISR hands completed 32-line DMA chunks back to LVGL
+           immediately instead of waiting for the next tick (1 ms at CONFIG_FREERTOS_HZ=1000). */
+        xSemaphoreGiveFromISR(flush_done_sem, &woken);
     }
     return woken == pdTRUE;
 }
 
-esp_lcd_panel_handle_t board_lcd_panel(void) { return panel; }
-
 void board_lcd_init(bool storage_enabled)
 {
+    flush_done_sem = xSemaphoreCreateBinary();
+    ESP_ERROR_CHECK(flush_done_sem ? ESP_OK : ESP_ERR_NO_MEM);
+
     const spi_bus_config_t bus_config = {
         .sclk_io_num = BOARD_LCD_SCLK,
         .mosi_io_num = BOARD_LCD_MOSI,
@@ -107,6 +108,31 @@ void board_lcd_init(bool storage_enabled)
     ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(panel_io, &callbacks, NULL));
 }
 
+bool board_lcd_set_orientation(board_orient_t orientation)
+{
+    if (!panel || !board_lcd_wait_idle()) return false;
+    const bool portrait = orientation == BOARD_ORIENT_PORTRAIT ||
+                          orientation == BOARD_ORIENT_PORTRAIT_INV;
+    const bool inverted = orientation == BOARD_ORIENT_LANDSCAPE_INV ||
+                          orientation == BOARD_ORIENT_PORTRAIT_INV;
+    /* A failed register write must not reset the board: the current pose is still
+       usable, so log, report the failure and let the caller retry later. A partial
+       swap/mirror pair (swap went through, mirror did not) is treated as a failure
+       too, which is rare enough to be covered by the same log. */
+    esp_err_t err = esp_lcd_panel_swap_xy(panel, !portrait);
+    if (err == ESP_OK) {
+        err = portrait ? esp_lcd_panel_mirror(panel, inverted, inverted)
+                       : esp_lcd_panel_mirror(panel, !inverted, inverted);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Panel reconfiguration for orientation %d failed (%s)",
+                 (int)orientation, esp_err_to_name(err));
+        return false;
+    }
+    board_touch_set_orientation(orientation);
+    return true;
+}
+
 void board_lcd_bind(lv_display_t *display) { bound_display = display; }
 
 void board_lcd_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
@@ -118,8 +144,8 @@ void board_lcd_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
     __atomic_add_fetch(&pending_flushes, 1, __ATOMIC_RELAXED);
     /* Not ESP_ERROR_CHECK: a panel hiccup must not reset the board. This firmware mounts
        FAT and never unmounts it, so aborting here risks trashing the card for the sake of
-       one frame. Also undo the increment above: nothing got queued, so no transfer-done
-       callback will ever account for it, and leaving it non-zero would wedge
+       one frame. Also notify LVGL and undo the increment above: nothing got queued, so no
+       transfer-done callback will ever account for it, and leaving it non-zero would wedge
        board_lcd_flush_wait() forever. Better to drop the frame and keep rendering.
        ESP_ERROR_CHECK_WITHOUT_ABORT is no better here: it prints through esp_rom_printf
        (see IDF esp_err.c), bypassing the log level and any rate limiting, so a persistent
@@ -128,7 +154,10 @@ void board_lcd_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
     const esp_err_t err =
         esp_lcd_panel_draw_bitmap(panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, pixels);
     if (err != ESP_OK) {
-        __atomic_sub_fetch(&pending_flushes, 1, __ATOMIC_RELEASE);
+        if (bound_display) lv_display_flush_ready(bound_display);
+        if (__atomic_sub_fetch(&pending_flushes, 1, __ATOMIC_RELEASE) == 0 && flush_done_sem) {
+            xSemaphoreGive(flush_done_sem);
+        }
         static int64_t last_warn;
         const int64_t now = esp_timer_get_time();
         if (now - last_warn >= 1000000) {
@@ -140,8 +169,6 @@ void board_lcd_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixe
 
 bool board_lcd_wait_idle(void)
 {
-    /* Only the LVGL task waits here, and only around an orientation change. */
-    __atomic_store_n(&flush_waiter, xTaskGetCurrentTaskHandle(), __ATOMIC_SEQ_CST);
     const int64_t deadline = esp_timer_get_time() + 50000;
     while (__atomic_load_n(&pending_flushes, __ATOMIC_ACQUIRE) > 0) {
         /* Deadline check first, wait second: a wakeup that never comes would
@@ -155,7 +182,7 @@ bool board_lcd_wait_idle(void)
             }
             return false;
         }
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10));
+        xSemaphoreTake(flush_done_sem, pdMS_TO_TICKS(10));
     }
     return true;
 }
@@ -167,18 +194,16 @@ void board_lcd_flush_wait(void)
        swap a buffer the DMA is still reading. Yielding rather than spinning is what
        keeps the lower-priority media and audio tasks running in the meantime.
 
-       The transfer's own completion wakes this task (color_done), so a chunk whose
-       DMA has finished is handed back to LVGL immediately instead of at the next
-       tick; at CONFIG_FREERTOS_HZ=100 a tick is 10 ms, and the old loop could only
-       sleep in whole ticks. The timeout is a net for a wakeup that was missed: the
-       loop re-checks the counter either way.
+       The transfer's own completion signals flush_done_sem (color_done), so a chunk
+       whose DMA has finished is handed back to LVGL immediately rather than waiting
+       for the next 1 ms tick (CONFIG_FREERTOS_HZ=1000). The 1-tick timeout is a net
+       for a wakeup that was missed: the loop re-checks the counter either way.
 
        The trade-off: a transfer that never retires now yields instead of spinning, so
        the idle task keeps feeding the task watchdog and the board no longer reboots
        its way out. The screen stays frozen and this logs once a second. If that turns
        out to matter in practice, the watchdog subscription for this task is the knob,
        not a timeout here. */
-    __atomic_store_n(&flush_waiter, xTaskGetCurrentTaskHandle(), __ATOMIC_SEQ_CST);
     const int64_t started = esp_timer_get_time();
     while (__atomic_load_n(&pending_flushes, __ATOMIC_ACQUIRE) > 0) {
         if (esp_timer_get_time() - started > 500000) {
@@ -189,7 +214,7 @@ void board_lcd_flush_wait(void)
                 ESP_LOGW(TAG, "LCD flush still pending after 500 ms; waiting on the panel");
             }
         }
-        ulTaskNotifyTake(pdTRUE, 1);
+        xSemaphoreTake(flush_done_sem, 1);
     }
 }
 

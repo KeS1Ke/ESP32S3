@@ -11,6 +11,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 
@@ -21,7 +22,48 @@ static const char *TAG = "s3media_audio";
 #define I2S_WS GPIO_NUM_39
 #define I2S_DOUT GPIO_NUM_40
 #define I2S_MCLK GPIO_NUM_21
+
+/* AW9523B IO expander registers controlling speaker PA (P0_5) and VDDA_3V3_EN (P1_5). */
+#define AW9523_REG_OUT_P0 0x02
+#define AW9523_REG_OUT_P1 0x03
+#define AW9523_REG_CFG_P0 0x04
+#define AW9523_REG_LED_MODE_P0 0x12
 #define PA_BIT (1U << 5)
+#define VDDA_3V3_EN_BIT (1U << 5)
+
+/* ES8311 register map (datasheet section 9). */
+#define ES8311_REG_RESET 0x00
+#define ES8311_REG_CLK_MANAGER1 0x01
+#define ES8311_REG_CLK_MANAGER2 0x02
+#define ES8311_REG_CLK_MANAGER3 0x03
+#define ES8311_REG_CLK_MANAGER4 0x04
+#define ES8311_REG_CLK_MANAGER5 0x05
+#define ES8311_REG_CLK_MANAGER6 0x06
+#define ES8311_REG_CLK_MANAGER7 0x07
+#define ES8311_REG_CLK_MANAGER8 0x08
+#define ES8311_REG_SDPIN 0x09
+#define ES8311_REG_SDPOUT 0x0A
+#define ES8311_REG_SYSTEM1 0x0B
+#define ES8311_REG_SYSTEM2 0x0C
+#define ES8311_REG_SYSTEM3 0x0D
+#define ES8311_REG_SYSTEM4 0x0E
+#define ES8311_REG_SYSTEM6 0x10
+#define ES8311_REG_SYSTEM7 0x11
+#define ES8311_REG_SYSTEM8 0x12
+#define ES8311_REG_SYSTEM9 0x13
+#define ES8311_REG_SYSTEM10 0x14
+#define ES8311_REG_SYSTEM11 0x15
+#define ES8311_REG_ADC1 0x16
+#define ES8311_REG_ADC6 0x1B
+#define ES8311_REG_ADC7 0x1C
+#define ES8311_REG_DAC_CTRL 0x31
+#define ES8311_REG_DAC_VOL 0x32
+#define ES8311_REG_DAC_RAMPRATE 0x37
+#define ES8311_REG_GPIO 0x44
+#define ES8311_REG_GP 0x45
+#define ES8311_REG_CHIP_ID1 0xFD
+#define ES8311_REG_CHIP_ID2 0xFE
+#define ES8311_DAC_SOFT_MUTE 0x20
 /* TX and RX both allocate internal DMA RAM. Four descriptors per direction
    keep the full-duplex pair within the former TX-only memory budget. */
 #define AUDIO_DMA_DESC_NUM 4
@@ -90,8 +132,20 @@ static TaskHandle_t out_task;
 static void audio_out_task(void *arg);
 /* False while playback is paused or stopped: the output task stops consuming, the
    DMA ring drains (~46 ms) and the speaker goes quiet, while the PCM ring keeps its
-   contents so resuming continues exactly where it left off. */
-static volatile bool out_active;
+   contents so resuming continues exactly where it left off. Accessed across Core 0
+   (audio_out_task) and Core 1 (media_task) via __atomic_* load/store. */
+static bool out_active;
+/* Flush handshake: xStreamBufferReset() must never run concurrently with a task
+   receiving from pcm_ring. Core 1 increments flush_req, wakes Core 0 via out_wake
+   (a dedicated binary semaphore so it never collides with StreamBuffer's internal
+   task notification index 0), and waits for Core 0 to reset pcm_ring and signal
+   flush_done. */
+static uint32_t flush_req;
+static uint32_t flush_ack;
+static SemaphoreHandle_t out_wake;
+static StaticSemaphore_t out_wake_buf;
+static SemaphoreHandle_t flush_done;
+static StaticSemaphore_t flush_done_buf;
 
 /* --- Starvation sentinel ----------------------------------------------------------
    The DMA ring (4 x 512 frames, ~46 ms) is the last buffer before the DAC and the only
@@ -296,47 +350,57 @@ static bool expander_rmw(uint8_t reg, uint8_t set_bits, uint8_t clear_bits)
 static bool pa_set(bool on)
 {
     /* Short-circuits, so a NAK on the first register stops us from hammering the bus. */
-    if (!expander_rmw(0x12, PA_BIT, 0)) return false;
-    if (!expander_rmw(0x04, 0, PA_BIT)) return false;
-    return on ? expander_rmw(0x02, PA_BIT, 0) : expander_rmw(0x02, 0, PA_BIT);
+    if (!expander_rmw(AW9523_REG_LED_MODE_P0, PA_BIT, 0)) return false;
+    if (!expander_rmw(AW9523_REG_CFG_P0, 0, PA_BIT)) return false;
+    return on ? expander_rmw(AW9523_REG_OUT_P0, PA_BIT, 0) : expander_rmw(AW9523_REG_OUT_P0, 0, PA_BIT);
 }
 
 static bool es8311_init_44100(void)
 {
     uint8_t id_hi = 0, id_lo = 0, regv = 0;
-    if (!es_write(0x45, 0x00) || !es_write(0x01, 0x30) || !es_write(0x02, 0x00) || !es_write(0x03, 0x10) ||
-        !es_write(0x16, 0x24) || !es_write(0x04, 0x10) || !es_write(0x05, 0x00) || !es_write(0x0B, 0x00) ||
-        !es_write(0x0C, 0x00) || !es_write(0x10, 0x1F) || !es_write(0x11, 0x7F) || !es_write(0x00, 0x80)) {
+    if (!es_write(ES8311_REG_GP, 0x00) || !es_write(ES8311_REG_CLK_MANAGER1, 0x30) ||
+        !es_write(ES8311_REG_CLK_MANAGER2, 0x00) || !es_write(ES8311_REG_CLK_MANAGER3, 0x10) ||
+        !es_write(ES8311_REG_ADC1, 0x24) || !es_write(ES8311_REG_CLK_MANAGER4, 0x10) ||
+        !es_write(ES8311_REG_CLK_MANAGER5, 0x00) || !es_write(ES8311_REG_SYSTEM1, 0x00) ||
+        !es_write(ES8311_REG_SYSTEM2, 0x00) || !es_write(ES8311_REG_SYSTEM6, 0x1F) ||
+        !es_write(ES8311_REG_SYSTEM7, 0x7F) || !es_write(ES8311_REG_RESET, 0x80)) {
         return false;
     }
     vTaskDelay(pdMS_TO_TICKS(80));
-    if (!es_read(0x00, &regv)) return false;
+    if (!es_read(ES8311_REG_RESET, &regv)) return false;
     regv &= 0xBF;
-    if (!es_write(0x00, regv) || !es_write(0x0D, 0x01) || !es_write(0x01, 0x3F)) return false;
-    if (!es_read(0x01, &regv)) return false;
+    if (!es_write(ES8311_REG_RESET, regv) || !es_write(ES8311_REG_SYSTEM3, 0x01) ||
+        !es_write(ES8311_REG_CLK_MANAGER1, 0x3F)) {
+        return false;
+    }
+    if (!es_read(ES8311_REG_CLK_MANAGER1, &regv)) return false;
     regv |= 0x80;
-    // Slave, clock taken from BCLK (reg 0x01 bit 7). 16-bit stereo BCLK is 32*fs.
-    // Reg 0x02 = 0x18 multiplies that by 8, restoring the 256*fs the DAC dividers expect.
+    // Slave, clock taken from BCLK (CLK_MANAGER1 bit 7). 16-bit stereo BCLK is 32*fs.
+    // CLK_MANAGER2 = 0x18 multiplies that by 8, restoring the 256*fs the DAC dividers expect.
     // The MCLK pin still runs, but this board's codec setup does not use it as the source.
-    if (!es_write(0x01, regv) || !es_write(0x02, 0x18) || !es_write(0x05, 0x00) || !es_write(0x03, 0x10) ||
-        !es_write(0x04, 0x10) || !es_write(0x07, 0x00) || !es_write(0x08, 0xFF) || !es_write(0x06, 0x03) ||
-        !es_write(0x09, 0x0C) || !es_write(0x0A, 0x0C)) {
+    if (!es_write(ES8311_REG_CLK_MANAGER1, regv) || !es_write(ES8311_REG_CLK_MANAGER2, 0x18) ||
+        !es_write(ES8311_REG_CLK_MANAGER5, 0x00) || !es_write(ES8311_REG_CLK_MANAGER3, 0x10) ||
+        !es_write(ES8311_REG_CLK_MANAGER4, 0x10) || !es_write(ES8311_REG_CLK_MANAGER7, 0x00) ||
+        !es_write(ES8311_REG_CLK_MANAGER8, 0xFF) || !es_write(ES8311_REG_CLK_MANAGER6, 0x03) ||
+        !es_write(ES8311_REG_SDPIN, 0x0C) || !es_write(ES8311_REG_SDPOUT, 0x0C)) {
         return false;
     }
-    if (!es_read(0x01, &regv)) return false;
+    if (!es_read(ES8311_REG_CLK_MANAGER1, &regv)) return false;
     regv &= (uint8_t)~0x40;
-    if (!es_write(0x01, regv) || !es_read(0x06, &regv)) return false;
+    if (!es_write(ES8311_REG_CLK_MANAGER1, regv) || !es_read(ES8311_REG_CLK_MANAGER6, &regv)) return false;
     regv &= (uint8_t)~0x20;
-    if (!es_write(0x06, regv) || !es_write(0x14, 0x1A)) return false;
-    if (!es_read(0x14, &regv)) return false;
+    if (!es_write(ES8311_REG_CLK_MANAGER6, regv) || !es_write(ES8311_REG_SYSTEM10, 0x1A)) return false;
+    if (!es_read(ES8311_REG_SYSTEM10, &regv)) return false;
     regv &= (uint8_t)~0x40;
-    if (!es_write(0x14, regv) || !es_write(0x12, 0x00) || !es_write(0x13, 0x10) || !es_write(0x0E, 0x02) ||
-        !es_write(0x15, 0x40) || !es_write(0x1B, 0x0A) || !es_write(0x1C, 0x6A) || !es_write(0x37, 0x48) ||
-        !es_write(0x44, 0x08)) {
+    if (!es_write(ES8311_REG_SYSTEM10, regv) || !es_write(ES8311_REG_SYSTEM8, 0x00) ||
+        !es_write(ES8311_REG_SYSTEM9, 0x10) || !es_write(ES8311_REG_SYSTEM4, 0x02) ||
+        !es_write(ES8311_REG_SYSTEM11, 0x40) || !es_write(ES8311_REG_ADC6, 0x0A) ||
+        !es_write(ES8311_REG_ADC7, 0x6A) || !es_write(ES8311_REG_DAC_RAMPRATE, 0x48) ||
+        !es_write(ES8311_REG_GPIO, 0x08)) {
         return false;
     }
-    es_read(0xFD, &id_hi);
-    es_read(0xFE, &id_lo);
+    es_read(ES8311_REG_CHIP_ID1, &id_hi);
+    es_read(ES8311_REG_CHIP_ID2, &id_lo);
     ESP_LOGI(TAG, "ES8311 online, id %02x %02x", id_hi, id_lo);
     return true;
 }
@@ -434,12 +498,12 @@ static void es_i2c_scan(i2c_master_bus_handle_t bus)
    they are configured. */
 static void codec_power_cycle(void)
 {
-    if (!expander_rmw(0x03, 0, 1U << 5)) {
+    if (!expander_rmw(AW9523_REG_OUT_P1, 0, VDDA_3V3_EN_BIT)) {
         ESP_LOGW(TAG, "codec rail power-cycle: VDDA_3V3_EN could not be dropped");
         return;
     }
     vTaskDelay(pdMS_TO_TICKS(50));
-    if (!expander_rmw(0x03, 1U << 5, 0)) {
+    if (!expander_rmw(AW9523_REG_OUT_P1, VDDA_3V3_EN_BIT, 0)) {
         ESP_LOGW(TAG, "codec rail power-cycle: VDDA_3V3_EN could not be restored");
         return;
     }
@@ -470,6 +534,8 @@ bool audio_hw_init(i2c_master_bus_handle_t bus, i2c_master_dev_handle_t aw)
             ESP_LOGE(TAG, "PCM ring buffer was not created");
             return false;
         }
+        if (!out_wake) out_wake = xSemaphoreCreateBinaryStatic(&out_wake_buf);
+        if (!flush_done) flush_done = xSemaphoreCreateBinaryStatic(&flush_done_buf);
         if (xTaskCreatePinnedToCore(audio_out_task, "audio_out", 3072, NULL, AUDIO_OUT_TASK_PRIO, &out_task, 0) != pdPASS) {
             out_task = NULL;
             ESP_LOGE(TAG, "audio output task was not started");
@@ -521,7 +587,7 @@ bool audio_hw_init(i2c_master_bus_handle_t bus, i2c_master_dev_handle_t aw)
             return false;
         }
     }
-    ready = true;
+    __atomic_store_n(&ready, true, __ATOMIC_RELEASE);
     audio_input_attach(rx);
     /* The sentinel starts counting with the first real feed of the session. */
     dma_model_restart();
@@ -536,9 +602,11 @@ bool audio_hw_init(i2c_master_bus_handle_t bus, i2c_master_dev_handle_t aw)
 
 void audio_hw_set_volume(int percent)
 {
-    if (!ready) return;
-    es_write(0x32, (uint8_t)((percent * 255) / 100));
-    es_write(0x31, percent == 0 ? 0x20 : 0x00);
+    if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) return;
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    es_write(ES8311_REG_DAC_VOL, (uint8_t)((percent * 255) / 100));
+    es_write(ES8311_REG_DAC_CTRL, percent == 0 ? ES8311_DAC_SOFT_MUTE : 0x00);
 }
 
 void audio_hw_reset_stream(void)
@@ -553,18 +621,31 @@ void audio_hw_reset_stream(void)
    explicit jump -- the user picked another track, or a video is taking the speaker
    -- where waiting out what is queued would be heard as the old stream playing on.
    A track that simply ends does NOT come through here: its tail is still the end of
-   that track and must play, so the new file's PCM is appended behind it instead. */
-void audio_hw_flush_output(void)
+   that track and must play, so the new file's PCM is appended behind it instead.
+   Resetting pcm_ring is delegated exclusively to audio_out_task (Core 0) so it
+   never races with an in-flight xStreamBufferReceive(). */
+bool audio_hw_flush_output(void)
 {
-    if (pcm_ring) xStreamBufferReset(pcm_ring);
-    /* The DMA ring still holds up to 46 ms of the stream being dropped; without this
-       that drain would read as starvation once feeding resumes. */
-    dma_model_restart();
+    if (!pcm_ring) return true;
+    if (!out_task) return xStreamBufferReset(pcm_ring) == pdPASS;
+
+    const uint32_t target = __atomic_add_fetch(&flush_req, 1U, __ATOMIC_RELEASE);
+    xSemaphoreGive(out_wake);
+    const TickType_t start = xTaskGetTickCount();
+    while (__atomic_load_n(&flush_ack, __ATOMIC_ACQUIRE) != target) {
+        const TickType_t elapsed = xTaskGetTickCount() - start;
+        if (elapsed >= pdMS_TO_TICKS(250)) {
+            ESP_LOGW(TAG, "audio output flush timed out waiting for output task");
+            return false;
+        }
+        (void)xSemaphoreTake(flush_done, pdMS_TO_TICKS(250) - elapsed);
+    }
+    return true;
 }
 
 void audio_hw_set_active(bool on)
 {
-    out_active = on;
+    __atomic_store_n(&out_active, on, __ATOMIC_RELEASE);
     if (on) {
         /* The PCM kept in the ring is still good, but the DMA ring drained while the
            output was off: restart the model instead of counting that gap as lost
@@ -573,7 +654,7 @@ void audio_hw_set_active(bool on)
         /* Wake the output task rather than let it find out up to one poll interval
            later: at a resume the DMA ring is already empty, so that delay would be
            audible as a few milliseconds of silence. */
-        if (out_task) xTaskNotifyGive(out_task);
+        if (out_wake) xSemaphoreGive(out_wake);
     }
 }
 
@@ -613,13 +694,27 @@ static void audio_out_task(void *arg)
     /* i2s_channel_write copies this CPU staging area into its internal DMA ring. */
     static EXT_RAM_BSS_ATTR int16_t stage[AUDIO_STAGE_BYTES / sizeof(int16_t)];
     while (true) {
-        if (!out_active || !ready || !tx) {
-            /* Also the idle wait: a start or a resume notifies this task, so the first
-               buffer goes out without waiting for the next poll. */
-            xTaskNotifyWait(0, 0, NULL, portMAX_DELAY);
+        const uint32_t req = __atomic_load_n(&flush_req, __ATOMIC_ACQUIRE);
+        if (req != __atomic_load_n(&flush_ack, __ATOMIC_RELAXED)) {
+            if (pcm_ring) (void)xStreamBufferReset(pcm_ring);
+            dma_model_restart();
+            __atomic_store_n(&flush_ack, req, __ATOMIC_RELEASE);
+            if (flush_done) xSemaphoreGive(flush_done);
             continue;
         }
-        const size_t got = xStreamBufferReceive(pcm_ring, stage, sizeof(stage), pdMS_TO_TICKS(50));
+        if (!__atomic_load_n(&out_active, __ATOMIC_ACQUIRE) ||
+            !__atomic_load_n(&ready, __ATOMIC_ACQUIRE) || !tx) {
+            /* Idle wait on a dedicated binary semaphore (never collides with
+               StreamBuffer's internal task notification index 0). */
+            xSemaphoreTake(out_wake, portMAX_DELAY);
+            continue;
+        }
+        const size_t got = xStreamBufferReceive(pcm_ring, stage, sizeof(stage), pdMS_TO_TICKS(10));
+        /* If a flush arrived while we were receiving, drop this stale slice and
+           handle the reset at the top of the loop instead of feeding the DAC. */
+        if (__atomic_load_n(&flush_req, __ATOMIC_ACQUIRE) != __atomic_load_n(&flush_ack, __ATOMIC_RELAXED)) {
+            continue;
+        }
         /* Nothing buffered: stay quiet. The DMA ring drains into silence (auto_clear)
            and resumes the moment the producer catches up. */
         if (got < sizeof(int16_t) * 2) continue;
@@ -638,11 +733,11 @@ static bool pcm_push(const int16_t *pcm, size_t bytes)
        turns the output on for the bring-up prime, which has no explicit activation of
        its own. Pausing goes through audio_hw_set_active(false) and the callers stop
        producing in the same step, so this cannot resurrect a paused ring. */
-    const bool wake_output = !out_active;
-    out_active = true;
+    const bool wake_output = !__atomic_load_n(&out_active, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&out_active, true, __ATOMIC_RELEASE);
     /* Priming can be the first producer, before set_active(true) is called.
        Wake the suspended consumer here as well as on explicit play/resume. */
-    if (wake_output && out_task) xTaskNotifyGive(out_task);
+    if (wake_output && out_wake) xSemaphoreGive(out_wake);
     const size_t sent = xStreamBufferSend(pcm_ring, pcm, bytes, pdMS_TO_TICKS(250));
     if (sent < bytes) {
         TickType_t now = xTaskGetTickCount();
@@ -687,7 +782,7 @@ static bool audio_write_lost(void)
 
 bool audio_hw_write(const int16_t *pcm, int frames, int channels, int sample_hz)
 {
-    if (!ready || !pcm || frames <= 0 || channels < 1 ||
+    if (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE) || !pcm || frames <= 0 || channels < 1 ||
         !media_audio_rate_supported((uint32_t)sample_hz)) return false;
     if (stream_hz != sample_hz) {
         stream_hz = sample_hz;

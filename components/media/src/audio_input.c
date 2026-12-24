@@ -1,5 +1,6 @@
 #include "audio_input.h"
 #include "audio_input_internal.h"
+#include "media_internal.h"
 #include "board.h"
 #include "es7210_adc.h"
 
@@ -25,6 +26,12 @@ static bool running;
    over the bus state that caused it. The reset clears a held SDA/SCL or a stuck
    master FSM. Reset the bus under the shared lock between attempts. */
 #define ES_I2C_ATTEMPTS 6
+#define ES7210_I2C_ADDR 0x40
+#define ES7210_I2C_SPEED_HZ 400000
+#define ES7210_MCLK_DIV 256
+#define ES7210_MIC_GAIN_DB 30.0f
+#define AUDIO_IN_MAX_FRAMES 1024
+#define AUDIO_IN_FRAME_BYTES (2U * sizeof(int16_t))
 
 static void bus_recover(void)
 {
@@ -78,9 +85,10 @@ static const audio_codec_ctrl_if_t ctrl = {
     .is_open = ctrl_open, .read_reg = read_reg, .write_reg = write_reg
 };
 
-/* Also works after a partially failed codec constructor. Values are the ES7210
-   standby sequence used by esp_codec_dev's es7210_stop (Apache-2.0).
-   Keep the I2C handle on failure so the next shutdown can retry. */
+/* Fallback standby used when the codec handle was never created or its driver
+   disable failed. Values match esp_codec_dev's es7210_stop (Apache-2.0): power
+   down MIC1-4/analog bias (0x47-0x4c), analog control (0x40), clocks (0x01),
+   and digital power (0x06). Keep the I2C handle on failure so shutdown can retry. */
 static esp_err_t standby(void)
 {
     static const uint8_t regs[][2] = {
@@ -107,13 +115,17 @@ esp_err_t audio_input_stop(void)
         result = i2s_channel_disable(rx);
         if (result == ESP_OK) running = false;
     }
+    bool need_standby = (adc == NULL);
     if (adc) {
-        if (adc->enable(adc, false) != ESP_CODEC_DEV_OK) result = ESP_FAIL;
+        if (adc->enable(adc, false) != ESP_CODEC_DEV_OK) {
+            result = ESP_FAIL;
+            need_standby = true;
+        }
         if (audio_codec_delete_codec_if(adc) != ESP_CODEC_DEV_OK) result = ESP_FAIL;
         adc = NULL;
     }
     if (adc_device) {
-        if (standby() != ESP_OK) result = ESP_FAIL;
+        if (need_standby && standby() != ESP_OK) result = ESP_FAIL;
         else if (i2c_master_bus_rm_device(adc_device) != ESP_OK) result = ESP_FAIL;
         else adc_device = NULL;
     }
@@ -128,22 +140,24 @@ esp_err_t audio_input_start(void)
         if (stop != ESP_OK) return stop;
     }
     const i2c_device_config_t device = {
-        .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x40, .scl_speed_hz = 400000,
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = ES7210_I2C_ADDR,
+        .scl_speed_hz = ES7210_I2C_SPEED_HZ,
     };
     esp_err_t err = i2c_master_bus_add_device(board_i2c_bus(), &device, &adc_device);
     if (err != ESP_OK) return err;
     es7210_codec_cfg_t cfg = {
         .ctrl_if = &ctrl, .master_mode = false, .mic_selected = ES7210_SEL_MIC1,
-        .mclk_div = 256,
+        .mclk_div = ES7210_MCLK_DIV,
     };
     adc = es7210_codec_new(&cfg);
     if (!adc) { err = ESP_FAIL; goto fail; }
-    esp_codec_dev_sample_info_t fs = {.sample_rate = 44100, .channel = 2, .bits_per_sample = 16};
+    esp_codec_dev_sample_info_t fs = {.sample_rate = MEDIA_OUT_HZ, .channel = 2, .bits_per_sample = 16};
     /* ES7210 enable reselects MIC1 and resets its PGA gain. Apply gain after
        enabling, as esp_codec_dev_open does when restoring codec settings. */
     if (adc->set_fs(adc, &fs) != ESP_CODEC_DEV_OK ||
         adc->enable(adc, true) != ESP_CODEC_DEV_OK ||
-        adc->set_mic_gain(adc, 30.0f) != ESP_CODEC_DEV_OK) {
+        adc->set_mic_gain(adc, ES7210_MIC_GAIN_DB) != ESP_CODEC_DEV_OK) {
         err = ESP_FAIL;
         goto fail;
     }
@@ -158,12 +172,12 @@ fail:
 
 esp_err_t audio_input_read(int16_t *stereo, size_t frames, size_t *out_frames)
 {
-    if (!stereo || !out_frames || frames == 0 || frames > 1024) return ESP_ERR_INVALID_ARG;
+    if (!stereo || !out_frames || frames == 0 || frames > AUDIO_IN_MAX_FRAMES) return ESP_ERR_INVALID_ARG;
     *out_frames = 0;
     if (!running) return ESP_ERR_INVALID_STATE;
     size_t bytes = 0;
-    esp_err_t err = i2s_channel_read(rx, stereo, frames * 2 * sizeof(int16_t), &bytes, 100);
-    if (bytes % (2 * sizeof(int16_t))) return ESP_FAIL;
-    *out_frames = bytes / (2 * sizeof(int16_t));
+    esp_err_t err = i2s_channel_read(rx, stereo, frames * AUDIO_IN_FRAME_BYTES, &bytes, 100);
+    if (bytes % AUDIO_IN_FRAME_BYTES) return ESP_FAIL;
+    *out_frames = bytes / AUDIO_IN_FRAME_BYTES;
     return err;
 }

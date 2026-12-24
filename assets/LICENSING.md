@@ -29,10 +29,10 @@ Unmodified unless noted; copyright notices remain in the source files.
 
 ## Artwork
 
-### Main Menu Wallpaper (Owner-Authorized)
+### Main Menu Wallpaper Source (Owner-Authorized)
 
-- Work: `source/menu-bg.png` and converted `menu-bg-320x240.rgb565`, `menu-bg-240x320.rgb565` (153,600 B each).
-- Terms: Provided by the device owner and authorized for inclusion and redistribution with this firmware. **Not** a Creative Commons work; do not claim CC licensing.
+- Work: `source/menu-bg.png` (archived menu wallpaper source; `menu-bg-*.rgb565` blobs are no longer generated or embedded in firmware).
+- Terms: Provided by the device owner and authorized for inclusion and redistribution in this repository. **Not** a Creative Commons work; do not claim CC licensing.
 
 ### Gallery Placeholder Illustration (CC BY 3.0)
 

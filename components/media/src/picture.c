@@ -24,23 +24,11 @@ static uint16_t pack_rgb(uint8_t r, uint8_t g, uint8_t b)
                       (((uint32_t)b * 31U + 127U) / 255U));
 }
 
-/* tjpgd JD_FORMAT=1 stores B,G,R in an RGB565-shaped word. Expanding each field
-   with <<3/<<2 and running it back through pack_rgb() is what jpeg_write() does
-   one pixel at a time. These tables are that function for a whole row: 31 maps
-   to 30 and 63 maps to 62, same as the divisions, not a bare bit swap. */
-static uint8_t bgr_lut5[32];
-static uint8_t bgr_lut6[64];
-
-static void bgr_lut_init(void)
-{
-    if (bgr_lut5[1] != 0) return;
-    for (int i = 0; i < 32; ++i) bgr_lut5[i] = (uint8_t)((((uint32_t)(i << 3) * 31U) + 127U) / 255U);
-    for (int i = 0; i < 64; ++i) bgr_lut6[i] = (uint8_t)((((uint32_t)(i << 2) * 63U) + 127U) / 255U);
-}
-
+/* tjpgd JD_FORMAT=1 outputs BGR565 (B in high 5 bits, R in low 5 bits).
+   Swap the R and B 5-bit fields directly so pure white (31, 63, 31) is preserved. */
 static inline uint16_t bgr565_to_rgb565(uint16_t packed)
 {
-    return (uint16_t)((bgr_lut5[packed & 31] << 11) | (bgr_lut6[(packed >> 5) & 63] << 5) | bgr_lut5[packed >> 11]);
+    return (uint16_t)(((packed & 0x1Fu) << 11) | (packed & 0x07E0u) | (packed >> 11));
 }
 
 /* 4x4 ordered dither. The panel has 5 bits for red and blue and 6 for green, so
@@ -52,10 +40,13 @@ static const uint8_t dither4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 
 
 static inline uint16_t pack_rgb_dithered(int r, int g, int b, int x, int y)
 {
-    const int d = dither4[y & 3][x & 3]; /* 0..15, one output LSB is 16/16 */
-    const uint32_t dr = (uint32_t)r * 31U + (uint32_t)d * 255U / 496U;
-    const uint32_t dg = (uint32_t)g * 63U + (uint32_t)d * 255U / 1008U;
-    const uint32_t db = (uint32_t)b * 31U + (uint32_t)d * 255U / 496U;
+    /* In scaled channel space (r*31, g*63, b*31), 1 output LSB equals 255.
+       dither4 yields 0..15, so d*255/16 spans [0, 15/16] LSB without overflowing
+       31/63 at channel peak 255. */
+    const uint32_t bias = ((uint32_t)dither4[y & 3][x & 3] * 255U) / 16U;
+    const uint32_t dr = (uint32_t)r * 31U + bias;
+    const uint32_t dg = (uint32_t)g * 63U + bias;
+    const uint32_t db = (uint32_t)b * 31U + bias;
     return (uint16_t)((dr / 255U) << 11 | (dg / 255U) << 5 | (db / 255U));
 }
 
@@ -400,11 +391,17 @@ static int jpeg_write(JDEC *decoder, void *bitmap, JRECT *rect)
             if (x1 <= x0) x1 = x0 + 1;
             /* tjpgd's JD_FORMAT=1 output is BGR565 -- its converter stores the
                channels as B,G,R and the packer then reads them into the R,G,B
-               fields (verified with solid-colour JPEGs). Everything else in this
-               firmware, the panel included, is real RGB565. */
+               fields (verified with solid-colour JPEGs). Bit-replicate the top
+               bits into the low bits so full-scale 31/63 expands to 255 instead
+               of 248/252. */
             const uint16_t packed = pixels[(sy - top) * width + sx - left];
-            put_source_pixel(job->dst, job->dst_w, job->dst_h, x0, y0, x1, y1, (packed & 0x1F) << 3,
-                             ((packed >> 5) & 0x3F) << 2, (packed >> 11) << 3);
+            const uint32_t r5 = packed & 0x1Fu;
+            const uint32_t g6 = (packed >> 5) & 0x3Fu;
+            const uint32_t b5 = packed >> 11;
+            put_source_pixel(job->dst, job->dst_w, job->dst_h, x0, y0, x1, y1,
+                             (int)((r5 << 3) | (r5 >> 2)),
+                             (int)((g6 << 2) | (g6 >> 4)),
+                             (int)((b5 << 3) | (b5 >> 2)));
         }
     }
     return 1;
@@ -445,16 +442,21 @@ bool jpeg_decode_span(FILE *fp, long end_pos, uint16_t *dst, int box_w, int box_
     fit_box(job.map_w, job.map_h, box_w, box_h, &job.dst_w, &job.dst_h);
     const bool direct = !average && job.dst_w == job.map_w && job.dst_h == job.map_h;
     const bool doubled = !average && job.dst_w == job.map_w * 2 && job.dst_h == job.map_h * 2;
-    if (direct || doubled) bgr_lut_init();
     if (!direct && !doubled && !map_build(job.map_w, job.map_h, job.dst_w, job.dst_h)) return false;
     decode_begin_fit(dst, job.dst_w, job.dst_h, average, !(direct || doubled));
     result = jd_decomp(decoder, jpeg_write, scale);
-    if (job.abort || result != JDR_OK) return false;
+    if (job.abort || result != JDR_OK) {
+        acc_on = false;
+        return false;
+    }
     /* Only a frame that really accumulated is written from the sums. With
        average == false (video) the pixels are already in dst, and flushing here
        would stamp the previous still picture's sums, and its BGR channel swap,
        over the video frame. */
-    if (acc_on) acc_flush(dst, job.dst_w, job.dst_h);
+    if (acc_on) {
+        acc_flush(dst, job.dst_w, job.dst_h);
+        acc_on = false;
+    }
     *out_w = job.dst_w;
     *out_h = job.dst_h;
     return true;
@@ -488,6 +490,7 @@ typedef struct {
     bool nomem;
     bool oversized;
     bool interlaced;
+    bool average;
 } png_job_t;
 
 static void png_init(pngle_t *pngle, uint32_t width, uint32_t height)
@@ -509,7 +512,7 @@ static void png_init(pngle_t *pngle, uint32_t width, uint32_t height)
         job->abort = true;
         return;
     }
-    decode_begin_fit(job->dst, job->out_w, job->out_h, true, true);
+    decode_begin_fit(job->dst, job->out_w, job->out_h, job->average, true);
     if (!job->interlaced && job->src_w >= job->out_w && job->src_h >= job->out_h) acc_row_begin();
 }
 
@@ -563,7 +566,7 @@ static void png_draw(pngle_t *pngle, uint32_t x, uint32_t y, uint32_t w, uint32_
 }
 
 static bool decode_png(FILE *fp, long file_len, uint16_t *dst, int box_w, int box_h, int *out_w, int *out_h,
-                       char *info, size_t info_len)
+                       bool average, char *info, size_t info_len)
 {
     /* pngle allocates its scanline while parsing IHDR, before png_init runs at
        IDAT. Validate the mandatory first chunk before handing it to pngle. Its
@@ -599,7 +602,7 @@ static bool decode_png(FILE *fp, long file_len, uint16_t *dst, int box_w, int bo
         return false;
     }
     png_job_t job = {.dst = dst, .box_w = box_w, .box_h = box_h, .total_bytes = file_len,
-                     .interlaced = header[28] != 0};
+                     .interlaced = header[28] != 0, .average = average};
     pngle_set_user_data(pngle, &job);
     pngle_set_init_callback(pngle, png_init);
     pngle_set_draw_callback(pngle, png_draw);
@@ -634,6 +637,7 @@ static bool decode_png(FILE *fp, long file_len, uint16_t *dst, int box_w, int bo
     }
     if (job.abort) ok = false;
     if (ok && job.done && job.out_w > 0) {
+        if (acc_on) acc_flush(dst, job.out_w, job.out_h);
         *out_w = job.out_w;
         *out_h = job.out_h;
         snprintf(info, info_len, "PNG %dx%d", job.src_w, job.src_h);
@@ -651,6 +655,9 @@ static bool decode_png(FILE *fp, long file_len, uint16_t *dst, int box_w, int bo
         /* EOF without the IEND chunk: a truncated file, not a decode error. */
         snprintf(info, info_len, "PNG truncated");
     }
+    acc_on = false;
+    acc_row_on = false;
+    acc_row_y = -1;
     pngle_destroy(pngle);
     /* EOF alone only means the feed loop ran out of file. Require the IEND chunk
        the done callback saw, so a truncated PNG that got past IHDR fails. */
@@ -679,7 +686,6 @@ static bool decode_bmp(FILE *fp, uint16_t *dst, int box_w, int box_h, int *out_w
     if (file_len < 0) return false;
     int dst_w = 0, dst_h = 0;
     fit_box(width, height, box_w, box_h, &dst_w, &dst_h);
-    decode_begin_fit(dst, dst_w, dst_h, true, true);
     int row_bytes = ((width * bits + 31) / 32) * 4;
     uint8_t *row = heap_caps_malloc((size_t)row_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!row) return false;
@@ -704,10 +710,10 @@ static bool decode_bmp(FILE *fp, uint16_t *dst, int box_w, int box_h, int *out_w
             heap_caps_free(row);
             return false;
         }
+        uint16_t *drow = dst + (size_t)y * dst_w;
         for (int x = 0; x < dst_w; ++x) {
-            /* BMP picks one source row and column per output pixel rather than
-               averaging a block; it still goes through the accumulator so the
-               destination is finalised (and dithered) in one place. */
+            /* BMP picks one source row and column per output pixel; write dithered
+               RGB565 directly instead of zeroing and walking the 1 MB accumulator. */
             int source_x = x * width / dst_w;
             int r = 0, g = 0, b = 0;
             if (bits == 24) {
@@ -728,7 +734,7 @@ static bool decode_bmp(FILE *fp, uint16_t *dst, int box_w, int box_h, int *out_w
                 g = (int)(((packed >> 5) & 31) * 255U / 31U);
                 b = (int)((packed & 31) * 255U / 31U);
             }
-            put_source_pixel(dst, dst_w, dst_h, x, y, x + 1, y + 1, r, g, b);
+            drow[x] = pack_rgb_dithered(r, g, b, x, y);
         }
     }
     heap_caps_free(row);
@@ -757,29 +763,26 @@ bool image_decode_file(const char *path, uint16_t *dst, int box_w, int box_h, in
     if (fseek(fp, 0, SEEK_END) == 0) file_len = ftell(fp);
     fseek(fp, 0, SEEK_SET);
     last_progress_us = 0;
+    const bool is_png = same_ext(ext, "png");
+    const bool is_jpg = same_ext(ext, "jpg") || same_ext(ext, "jpeg");
+    const bool is_bmp = same_ext(ext, "bmp");
     /* Sized for the requested box (the fitted picture is never larger), reused
-       across decodes, and simply skipped if PSRAM will not give it to us. Still
-       pictures ask for averaging; a frame whose allocation failed drops to
-       direct sampling instead of running into buffers that cannot hold it. */
-    bool average = true;
-    if (!acc_alloc(box_w, box_h)) {
-        ESP_LOGW(TAG, "downscale accumulator unavailable; sampling without averaging");
-        average = false;
+       across decodes, and skipped for BMP (1:1 nearest-neighbour writes directly)
+       or if PSRAM will not give it to us. */
+    bool average = false;
+    if (is_png || is_jpg) {
+        average = acc_alloc(box_w, box_h);
+        if (!average) ESP_LOGW(TAG, "downscale accumulator unavailable; sampling without averaging");
     }
     int64_t started = esp_timer_get_time();
     bool ok = false;
-    if (same_ext(ext, "png")) ok = decode_png(fp, file_len, dst, box_w, box_h, out_w, out_h, info, info_len);
-    else if (same_ext(ext, "jpg") || same_ext(ext, "jpeg")) {
+    if (is_png) ok = decode_png(fp, file_len, dst, box_w, box_h, out_w, out_h, average, info, info_len);
+    else if (is_jpg) {
         ok = file_len > 0 && jpeg_decode_span(fp, file_len, dst, box_w, box_h, out_w, out_h, average);
         if (ok) snprintf(info, info_len, "JPEG %dx%d", *out_w, *out_h);
         else snprintf(info, info_len, "JPEG decode failed");
-    } else if (same_ext(ext, "bmp")) ok = decode_bmp(fp, dst, box_w, box_h, out_w, out_h, info, info_len);
+    } else if (is_bmp) ok = decode_bmp(fp, dst, box_w, box_h, out_w, out_h, info, info_len);
     else snprintf(info, info_len, "Unsupported picture");
-    /* PNG and BMP only accumulate; the destination is written here, once, from
-       the finished sums. JPEG already flushes inside jpeg_decode_span(). The condition is this
-       frame's accumulator state: a failed re-allocation leaves acc_rgb
-       non-NULL, and the previous picture's sums must not land on this one. */
-    if (ok && acc_on && !same_ext(ext, "jpg") && !same_ext(ext, "jpeg")) acc_flush(dst, *out_w, *out_h);
     if (!ok && info[0] == 0) snprintf(info, info_len, "Cannot decode");
     fclose(fp);
     int elapsed_ms = (int)((esp_timer_get_time() - started) / 1000);

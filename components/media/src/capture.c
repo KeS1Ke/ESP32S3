@@ -1,5 +1,5 @@
 /* capture.c — save a camera still into /sdcard/DCIM/IMG_NNNN.JPG.
-   萨尼娅. A native JPEG still is written as-is; an RGB565 still (GC0308 DVP) is
+   A native JPEG still is written as-is; an RGB565 still (GC0308 DVP) is
    encoded to baseline JPEG with esp32-camera's fmt2jpg at CAPTURE_JPEG_QUALITY.
    Numbering is max existing + 1. */
 #include "media.h"

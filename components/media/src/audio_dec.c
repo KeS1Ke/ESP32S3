@@ -6,20 +6,19 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_attr.h"
 
-#define MINIMP3_IMPLEMENTATION
+/* Implementation macros live in audio_codecs_impl.c so this unit builds with full warnings. */
 #define MINIMP3_NO_SIMD
 #define MINIMP3_ONLY_MP3
 #include "minimp3.h"
 
 #define DR_FLAC_NO_OGG
 #define DR_FLAC_NO_WCHAR
-#define DRFLAC_MALLOC(size) heap_caps_malloc((size), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-#define DRFLAC_REALLOC(pointer, size) heap_caps_realloc((pointer), (size), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
-#define DRFLAC_FREE(pointer) heap_caps_free((pointer))
-#define DR_FLAC_IMPLEMENTATION
 #include "dr_flac.h"
+
+/* Matches minimp3.h MAX_FREE_FORMAT_FRAME_SIZE (only exposed under MINIMP3_IMPLEMENTATION). */
+#define MP3_MAX_FREE_FRAME_SIZE 2304
+_Static_assert(MP3_MAX_FRAME_SAMPLES * 2 >= MINIMP3_MAX_SAMPLES_PER_FRAME, "MP3 output buffer too small");
 
 static const char *TAG = "s3media_dec";
 
@@ -60,8 +59,14 @@ struct mp3_stream {
 /* Video audio track stream: never touched by music playback, see above. */
 static mp3_stream_t *video_mp3;
 
+typedef enum {
+    AUDIO_KIND_WAV = 1,
+    AUDIO_KIND_MP3 = 2,
+    AUDIO_KIND_FLAC = 3,
+} audio_kind_t;
+
 struct audio_file {
-    int kind;
+    audio_kind_t kind;
     FILE *fp;
     int channels;
     int hz;
@@ -100,7 +105,7 @@ static uint32_t read_le32(const uint8_t *p)
 }
 
 /* Separate instance for the video audio track, so a video reset or decode can
-   never flush buffered music or its byte counter (H-2). */
+   never flush buffered music or its byte counter. */
 mp3_stream_t *mp3_stream_video(void)
 {
     if (!video_mp3) video_mp3 = heap_caps_calloc(1, sizeof(*video_mp3), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -131,7 +136,7 @@ void mp3_stream_reset(mp3_stream_t *stream)
 int mp3_stream_feed(mp3_stream_t *stream, const uint8_t *data, int length, int16_t *pcm, int max_frames,
                     int *channels, int *sample_hz)
 {
-    if (!stream || !pcm || max_frames <= 0) return -1;
+    if (!stream || !pcm || max_frames < MP3_MAX_FRAME_SAMPLES) return -1;
     if (!stream->primed) mp3_stream_reset(stream);
     if (data && length > 0) {
         const int capacity = (int)sizeof(stream->buf);
@@ -152,50 +157,35 @@ int mp3_stream_feed(mp3_stream_t *stream, const uint8_t *data, int length, int16
         memcpy(stream->buf + stream->offset + stream->length, data, length);
         stream->length += length;
     }
-    int produced = 0;
-    // minimp3 keeps a ~16 KB scratch frame on the caller stack. This buffer stays off that stack.
-    static EXT_RAM_BSS_ATTR int16_t decoded[MINIMP3_MAX_SAMPLES_PER_FRAME];
-    for (int guard = 0; guard < 6 && produced < max_frames && stream->length > 0; ++guard) {
-        mp3dec_frame_info_t info = {0};
-        int samples = mp3dec_decode_frame(&stream->dec, stream->buf + stream->offset,
-                                          stream->length, decoded, &info);
-        if (samples > 0 && info.channels >= 1 && info.frame_bytes > 0) {
-            int used = info.frame_bytes;
-            if (used > stream->length) used = stream->length;
-            stream->offset += used;
-            stream->length -= used;
-            stream->bytes_consumed += used;
-            int copy = samples;
-            if (produced + copy > max_frames) copy = max_frames - produced;
-            int ch = info.channels > 2 ? 2 : info.channels;
-            for (int i = 0; i < copy; ++i) {
-                pcm[(produced + i) * ch] = decoded[i * info.channels];
-                if (ch > 1) pcm[(produced + i) * ch + 1] = decoded[i * info.channels + 1];
-            }
-            produced += copy;
-            if (channels) *channels = ch;
-            if (sample_hz) *sample_hz = info.hz;
-            continue;
-        }
-        /* No frame this round. When minimp3 finds nothing it reports frame_bytes as
-           the whole buffer, and consuming that would throw away a partial frame
-           sitting at the end of the data; keep it so the next call can complete it.
-           Only drop the front once the buffer is larger than any possible frame, so
-           unparseable data still cannot stall the decoder forever. */
+    if (!stream->length) return 0;
+
+    /* Both callers provide space for one full stereo frame. Decode directly
+       into it so the reported channel count and rate always match the PCM. */
+    mp3dec_frame_info_t info = {0};
+    int samples = mp3dec_decode_frame(&stream->dec, stream->buf + stream->offset,
+                                      stream->length, pcm, &info);
+    if (samples > 0) {
+        stream->offset += info.frame_bytes;
+        stream->length -= info.frame_bytes;
+        stream->bytes_consumed += info.frame_bytes;
+        if (channels) *channels = info.channels;
+        if (sample_hz) *sample_hz = info.hz;
+    } else {
+        /* A failed search can report the entire input as skipped. Keep a
+           possible partial frame at the end for the next refill. */
         if (info.frame_bytes > 0 && info.frame_bytes < stream->length) {
             stream->offset += info.frame_bytes;
             stream->length -= info.frame_bytes;
         }
-        if (stream->length > MAX_FREE_FORMAT_FRAME_SIZE) {
-            int keep = MAX_FREE_FORMAT_FRAME_SIZE;
-            ESP_LOGW(TAG, "mp3 resync: dropping %d unparseable bytes", stream->length - keep);
-            stream->offset += stream->length - keep;
-            stream->length = keep;
+        if (stream->length > MP3_MAX_FREE_FRAME_SIZE) {
+            int drop = stream->length - MP3_MAX_FREE_FRAME_SIZE;
+            ESP_LOGW(TAG, "mp3 resync: dropping %d unparseable bytes", drop);
+            stream->offset += drop;
+            stream->length -= drop;
         }
-        break;
     }
     if (stream->length == 0) stream->offset = 0;
-    return produced;
+    return samples;
 }
 
 /* Millisecond values are computed in 64 bits from file-controlled fields, so the
@@ -294,7 +284,7 @@ audio_file_t *audio_file_open(const char *path)
     if (!file) file = heap_caps_calloc(1, sizeof(*file), MALLOC_CAP_8BIT);
     if (!file) return NULL;
     if (same_ext(ext, "flac")) {
-        file->kind = 3;
+        file->kind = AUDIO_KIND_FLAC;
         file->flac = drflac_open_file(path, NULL);
         if (!file->flac || file->flac->channels < 1 || file->flac->channels > 2) {
             audio_file_close(file);
@@ -318,7 +308,7 @@ audio_file_t *audio_file_open(const char *path)
         return NULL;
     }
     if (same_ext(ext, "wav")) {
-        file->kind = 1;
+        file->kind = AUDIO_KIND_WAV;
         if (!wav_open(file)) {
             audio_file_close(file);
             return NULL;
@@ -326,7 +316,7 @@ audio_file_t *audio_file_open(const char *path)
         return file;
     }
     if (same_ext(ext, "mp3")) {
-        file->kind = 2;
+        file->kind = AUDIO_KIND_MP3;
         file->mp3 = heap_caps_calloc(1, sizeof(*file->mp3), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (!file->mp3) { audio_file_close(file); return NULL; }
         mp3_stream_reset(file->mp3);
@@ -381,7 +371,7 @@ void audio_file_close(audio_file_t *file)
 int audio_file_duration_ms(audio_file_t *file)
 {
     if (!file) return 0;
-    if (file->kind == 2) {
+    if (file->kind == AUDIO_KIND_MP3) {
         /* Not cached: the bitrate is refined as playback proceeds, and a stale
            first estimate would keep showing the wrong total. */
         if (file->mp3_bitrate > 0 && file->mp3_size > 0) {
@@ -405,7 +395,7 @@ bool audio_file_finished(audio_file_t *file) { return file && file->eof; }
 int audio_file_pull(audio_file_t *file, int16_t *dst, int max_frames, int *channels, int *sample_hz)
 {
     if (!file || !dst || max_frames <= 0) return -1;
-    if (file->kind == 1) {
+    if (file->kind == AUDIO_KIND_WAV) {
         int frame_bytes = file->channels * 2;
         int frames = max_frames;
         if (frames * frame_bytes > file->wav_left) frames = file->wav_left / frame_bytes;
@@ -431,7 +421,7 @@ int audio_file_pull(audio_file_t *file, int16_t *dst, int max_frames, int *chann
         if (sample_hz) *sample_hz = file->hz;
         return (int)got;
     }
-    if (file->kind == 3) {
+    if (file->kind == AUDIO_KIND_FLAC) {
         int ch = file->channels;
         drflac_uint64 got = drflac_read_pcm_frames_s16(file->flac, (drflac_uint64)max_frames, dst);
         file->position_frames += (int64_t)got;
@@ -441,6 +431,7 @@ int audio_file_pull(audio_file_t *file, int16_t *dst, int max_frames, int *chann
         if (sample_hz) *sample_hz = file->hz;
         return (int)got;
     }
+    if (file->kind != AUDIO_KIND_MP3 || max_frames < MP3_MAX_FRAME_SAMPLES) return -1;
     /* Keep the decoder fed, but never let the stream run dry of lookahead. minimp3
        validates each frame against the one after it and, when it cannot, wipes its
        entire decoder state (MDCT overlap + QMF) before rescanning. That reset is

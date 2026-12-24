@@ -5,16 +5,23 @@
 
 static board_orient_t orientation = BOARD_ORIENT_LANDSCAPE;
 static bool pressed;
+static uint8_t read_misses;
 
-void board_touch_set_orientation(board_orient_t next) { orientation = next; }
+void board_touch_set_orientation(board_orient_t next)
+{
+    orientation = next;
+    read_misses = 0;
+}
 bool board_touch_pressed(void) { return pressed; }
 
 void board_touch_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
+    /* CHSC5432 point-report read command (0x2000002c); returns 7-byte packet:
+       [0]=0xff valid header, [1]=point count, [2]=X[7:0], [3]=Y[7:0],
+       [5]=Y[11:8]<<4 | X[11:8], [6]>>4=event (0=down, 8=contact). */
     static const uint8_t command[4] = {0x20, 0x00, 0x00, 0x2c};
     static int32_t last_x, last_y;
-    static uint8_t read_misses;
     uint8_t packet[7] = {0};
     i2c_master_dev_handle_t device = board_touch_device();
     /* Command and read are one sequence for the controller: it keeps the bus
@@ -50,14 +57,14 @@ void board_touch_read(lv_indev_t *indev, lv_indev_data_t *data)
     switch (orientation) {
     case BOARD_ORIENT_LANDSCAPE:
         data->point.x = raw_y;
-        data->point.y = BOARD_LCD_HEIGHT - 1 - raw_x;
+        data->point.y = BOARD_LCD_NATIVE_WIDTH - 1 - raw_x;
         break;
     case BOARD_ORIENT_PORTRAIT:
         data->point.x = raw_x;
         data->point.y = raw_y;
         break;
     case BOARD_ORIENT_LANDSCAPE_INV:
-        data->point.x = BOARD_LCD_WIDTH - 1 - raw_y;
+        data->point.x = BOARD_LCD_NATIVE_HEIGHT - 1 - raw_y;
         data->point.y = raw_x;
         break;
     case BOARD_ORIENT_PORTRAIT_INV:

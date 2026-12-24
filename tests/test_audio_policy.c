@@ -49,6 +49,9 @@ static void test_selection_and_admission(void)
 
 static void test_page(void)
 {
+    assert(MEDIA_PLAYER_STOPPED == 0 && MEDIA_PLAYER_PLAYING == 1 && MEDIA_PLAYER_PAUSED == 2);
+    media_audio_info_t info = {.state = MEDIA_PLAYER_PAUSED};
+    assert(info.state == MEDIA_PLAYER_PAUSED);
     assert(media_audio_decide_slice(MEDIA_PLAYER_PLAYING, false, true) == MEDIA_AUDIO_SKIP_SLICE);
     assert(media_audio_decide_slice(MEDIA_PLAYER_PLAYING, true, false) == MEDIA_AUDIO_DECODE_SLICE);
     assert(media_audio_decide_slice(MEDIA_PLAYER_PLAYING, false, false) == MEDIA_AUDIO_PAUSE_SLICE);

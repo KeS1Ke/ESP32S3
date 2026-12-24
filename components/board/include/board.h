@@ -5,8 +5,7 @@
 #include <stdint.h>
 
 #include "driver/i2c_master.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_ops.h"
+#include "esp_err.h"
 #include "lvgl.h"
 #include "board_keys.h"
 
@@ -37,22 +36,30 @@ esp_err_t board_sd_mount(void);
 i2c_master_bus_handle_t board_i2c_bus(void);
 i2c_master_dev_handle_t board_aw9523(void);
 
-/* I2C0 is shared by the touch panel, the accelerometer, the expander and the
-   codec. The IDF driver serializes single transfers, but a sequence that spans
-   two transfers (touch command + read, expander read + write) must not be
-   interleaved with another task's transfer: the touch controller can hold the
-   bus between its command and its read, and an access landing in that gap can
-   come back NACKed. Hold this around whole sequences, never across a sleep,
-   and always pair it with board_i2c_unlock(). */
+/* I2C0 is shared by the touch panel (CHSC5432), accelerometer (SC7A20H),
+   expander (AW9523), speaker codec (ES8311), mic ADC (ES7210) and camera SCCB
+   (GC0308). Because board_i2c_lock() is an application-level cooperative mutex
+   (not the IDF driver's internal bus lock), EVERY I2C0 transfer — including a
+   single i2c_master_transmit_receive() — must hold it; otherwise an unlocked
+   transfer can interleave into a locked multi-step sequence (touch command +
+   read, AW9523 read-modify-write) or into codec_power_cycle(). Do not hold this
+   across sleeps (sole documented exception: audio_out.c codec_power_cycle(),
+   which cold-resets VDDA_3V3_EN while keeping all other I2C0 clients off the
+   bus), and always pair with board_i2c_unlock(). */
 void board_i2c_lock(void);
 void board_i2c_unlock(void);
-esp_lcd_panel_handle_t board_lcd_panel(void);
+
+/* Wait for in-flight LCD transfers, reconfigure ST7789 orientation/mirror, and
+   update touch coordinate mapping. Returns false if the panel stays busy or a
+   register write fails (caller keeps the previous orientation and retries). */
+bool board_lcd_set_orientation(board_orient_t orientation);
 
 void board_lcd_bind(lv_display_t *display);
 void board_lcd_flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels);
-/* Best effort: gives up after about 50 ms and returns false. The deadline is 50 ms, but
-   sleeping is tick-granular (10 ms at 100 Hz), so the worst-case wait is about 60 ms.
-   Used before reconfiguring the panel, where a missed reconfiguration is recoverable. */
+/* Best effort: gives up after about 50 ms and returns false. At
+   CONFIG_FREERTOS_HZ=1000 each wait slice is pdMS_TO_TICKS(10), so the
+   worst-case wait is about 60 ms. Used before reconfiguring the panel, where a
+   missed reconfiguration is recoverable. */
 bool board_lcd_wait_idle(void);
 /* Unbounded, and meant for lv_display_set_flush_wait_cb: LVGL calls that callback once
    and then clears disp->flushing unconditionally, so the callback itself has to wait.

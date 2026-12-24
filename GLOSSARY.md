@@ -33,11 +33,11 @@ _Avoid_: Soft buttons, touch buttons
 ## Media & Camera
 
 **媒体目录（Media Catalog）**:
-The bounded, in-memory index of browsable SD card files (music, pictures, videos, texts) maintained by the media task; distinct from the full filesystem contents of the SD card.
+The bounded, in-memory index of browsable SD card files (music, pictures, videos) maintained by the media task; distinct from the full filesystem contents of the SD card.
 _Avoid_: SD directory, file tree
 
 **视图模式（View Mode）**:
-The single shared media display mode (`Picture`, `Video`, or unreachable `Text`) claimed explicitly by whichever page owns the frame stage on entry.
+The single shared media display mode (`Picture` or `Video`) claimed explicitly by whichever page owns the frame stage on entry.
 _Avoid_: Page mode
 
 **画面框（Frame Box）**:

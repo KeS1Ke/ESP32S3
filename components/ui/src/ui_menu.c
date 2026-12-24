@@ -6,25 +6,7 @@
 
 static const char *TAG = "s3media_menu";
 
-typedef struct {
-    uint32_t module;
-    ui_page_t page;
-    const uint8_t *blob;
-    const char *label;
-    const char *tag;
-    uint32_t badge_color;
-    uint32_t badge_ink;
-} menu_entry_t;
-
-static const menu_entry_t menu_entries[] = {
-    {SETTINGS_MODULE_SETTING, PAGE_HOME, _binary_icon_settings_rgb565a8_start, "SETTING", "CORE", 0xA855F7, 0xFFFFFF},
-    {SETTINGS_MODULE_GALLERY, PAGE_GALLERY, _binary_icon_gallery_rgb565a8_start, "GALLERY", "PIC", 0xCCFF00, 0x09090B},
-    {SETTINGS_MODULE_VIDEO, PAGE_VIDEO, _binary_icon_video_rgb565a8_start, "VIDEO", "AVI", 0xFF4D00, 0xFFFFFF},
-    {SETTINGS_MODULE_AUDIO, PAGE_AUDIO, _binary_icon_audio_rgb565a8_start, "AUDIO", "FLAC", 0x3B82F6, 0xFFFFFF},
-    {SETTINGS_MODULE_CAMERA, PAGE_CAMERA, _binary_icon_camera_rgb565a8_start, "CAMERA", "QVGA", 0x10B981, 0xFFFFFF},
-};
-#define MENU_ENTRY_COUNT (int)(sizeof(menu_entries) / sizeof(menu_entries[0]))
-#define MENU_MAX (MENU_ENTRY_COUNT + 1)
+#define MENU_MAX (UI_MODULE_META_COUNT + 1)
 
 static ui_page_t menu_pages[MENU_MAX];
 static lv_image_dsc_t menu_icon_dsc[MENU_MAX];
@@ -48,12 +30,7 @@ static void create_top_strip(lv_obj_t *screen)
     lv_obj_remove_style_all(bar);
     lv_obj_set_size(bar, ui_screen_w - 2 * UI_MARGIN, 24);
     lv_obj_set_pos(bar, UI_MARGIN, 6);
-    lv_obj_set_style_radius(bar, 6, 0);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(bar, 1, 0);
-    lv_obj_set_style_border_color(bar, lv_color_hex(UI_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(bar, LV_OPA_COVER, 0);
+    ui_panel_style(bar, 6);
     lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *dot = lv_obj_create(bar);
@@ -75,7 +52,7 @@ static void create_top_strip(lv_obj_t *screen)
     lv_obj_align(wifi_icon, LV_ALIGN_RIGHT_MID, -8, 0);
 }
 
-void ui_create_menu(void)
+void ui_menu_enter(void)
 {
     lv_obj_t *screen = lv_screen_active();
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
@@ -85,22 +62,22 @@ void ui_create_menu(void)
 
     create_top_strip(screen);
 
-    const menu_entry_t *entries[MENU_MAX];
+    const ui_module_meta_t *entries[MENU_MAX];
     int count = 0;
     int enabled_count = 0;
-    for (int i = 0; i < MENU_ENTRY_COUNT; ++i) {
-        if (!SETTINGS_MODULE_ON(ui_active_modules, menu_entries[i].module)) continue;
-        menu_pages[count] = menu_entries[i].page;
-        entries[count] = &menu_entries[i];
+    for (int i = 0; i < UI_MODULE_META_COUNT; ++i) {
+        if (!SETTINGS_MODULE_ON(ui_active_modules, ui_module_meta[i].mask)) continue;
+        menu_pages[count] = ui_module_meta[i].page;
+        entries[count] = &ui_module_meta[i];
         ++count;
         ++enabled_count;
     }
 
     static char mod_tag[16];
-    snprintf(mod_tag, sizeof(mod_tag), "%d/5", enabled_count);
-    static menu_entry_t modules_entry;
-    modules_entry = (menu_entry_t){
-        0, PAGE_MODULES, _binary_icon_modules_rgb565a8_start, "MODULES", mod_tag, 0xF43F5E, 0xFFFFFF,
+    snprintf(mod_tag, sizeof(mod_tag), "%d/%d", enabled_count, UI_MODULE_META_COUNT);
+    static ui_module_meta_t modules_entry;
+    modules_entry = (ui_module_meta_t){
+        0, PAGE_MODULES, _binary_icon_modules_rgb565a8_start, "MODULES", mod_tag, UI_DANGER, 0xFFFFFF,
     };
     menu_pages[count] = PAGE_MODULES;
     entries[count] = &modules_entry;
@@ -126,14 +103,7 @@ void ui_create_menu(void)
         lv_obj_t *tile = lv_button_create(screen);
         lv_obj_set_pos(tile, x, y);
         lv_obj_set_size(tile, tile_w, tile_h);
-        lv_obj_set_style_radius(tile, UI_CARD_RADIUS, 0);
-        lv_obj_set_style_bg_color(tile, lv_color_hex(UI_PANEL), 0);
-        lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(tile, 1, 0);
-        lv_obj_set_style_border_color(tile, lv_color_hex(UI_HAIRLINE), 0);
-        lv_obj_set_style_border_opa(tile, LV_OPA_COVER, 0);
-        lv_obj_set_style_shadow_width(tile, 0, 0);
-        lv_obj_set_style_outline_width(tile, 0, 0);
+        ui_panel_style(tile, UI_CARD_RADIUS);
         lv_obj_set_style_pad_all(tile, 0, 0);
         lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_set_style_opa(tile, LV_OPA_70, LV_STATE_PRESSED);
@@ -141,14 +111,14 @@ void ui_create_menu(void)
         lv_obj_set_style_transition(tile, &menu_press_transition, LV_STATE_DEFAULT);
         lv_obj_add_event_cb(tile, menu_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
-        /* Sculptural 46x46 glyph sits at (10,10) inside 66x66 blob -> align (-4,-4). */
-        ui_bind_rgb565a8(&menu_icon_dsc[i], entries[i]->blob, UI_ICON_EDGE, UI_ICON_EDGE);
+        /* Glyph sits inset inside the 66x66 icon blob; offset (-4, -4) aligns it to the tile corner. */
+        ui_bind_rgb565a8(&menu_icon_dsc[i], entries[i]->icon_blob, UI_ICON_EDGE, UI_ICON_EDGE);
         lv_obj_t *icon = lv_image_create(tile);
         lv_image_set_src(icon, &menu_icon_dsc[i]);
         lv_obj_set_pos(icon, -4, -4);
 
         lv_obj_t *badge = ui_label(tile, entries[i]->tag, 12, entries[i]->badge_ink);
-        lv_obj_set_style_bg_color(badge, lv_color_hex(entries[i]->badge_color), 0);
+        lv_obj_set_style_bg_color(badge, lv_color_hex(entries[i]->color), 0);
         lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(badge, 4, 0);
         lv_obj_set_style_pad_hor(badge, 5, 0);

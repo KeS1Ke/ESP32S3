@@ -1,14 +1,29 @@
 #include "media_command_queue.h"
 
+bool media_command_is_audio(media_command_kind_t kind)
+{
+    switch (kind) {
+    case MEDIA_COMMAND_AUDIO_TOGGLE:
+    case MEDIA_COMMAND_AUDIO_NEXT:
+    case MEDIA_COMMAND_AUDIO_PREV:
+    case MEDIA_COMMAND_AUDIO_PLAY:
+    case MEDIA_COMMAND_AUDIO_PAUSE:
+        return true;
+    case MEDIA_COMMAND_VIEW_NEXT:
+    case MEDIA_COMMAND_VIEW_PREV:
+    case MEDIA_COMMAND_VIEW_PLAY:
+    case MEDIA_COMMAND_VIEW_DELETE:
+        return false;
+    }
+    return false;
+}
+
 static bool is_view_command(media_command_kind_t kind)
 {
     switch (kind) {
     case MEDIA_COMMAND_VIEW_NEXT:
     case MEDIA_COMMAND_VIEW_PREV:
-    case MEDIA_COMMAND_VIEW_PAGE_NEXT:
-    case MEDIA_COMMAND_VIEW_PAGE_PREV:
     case MEDIA_COMMAND_VIEW_PLAY:
-    case MEDIA_COMMAND_VIEW_CYCLE:
         return true;
     case MEDIA_COMMAND_VIEW_DELETE: /* kept: names a file already chosen */
     case MEDIA_COMMAND_AUDIO_TOGGLE:
@@ -48,7 +63,7 @@ bool media_command_queue_push(media_command_queue_t *queue, media_command_t comm
 media_command_submission_t media_command_queue_submit(media_command_queue_t *queue, media_command_t command,
                                                        bool audio_enabled, bool view_armed)
 {
-    const bool audio = command.kind <= MEDIA_COMMAND_AUDIO_PAUSE;
+    const bool audio = media_command_is_audio(command.kind);
     if (audio ? !audio_enabled : !view_armed) return MEDIA_COMMAND_BLOCKED;
     return media_command_queue_push(queue, command) ? MEDIA_COMMAND_QUEUED : MEDIA_COMMAND_FULL;
 }

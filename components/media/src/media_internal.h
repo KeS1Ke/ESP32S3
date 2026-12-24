@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 #include "driver/i2c_master.h"
+#include "freertos/FreeRTOS.h"
 
 #define TEXT_TITLE_LINE_H 16
 
@@ -17,6 +18,17 @@
 #define MEDIA_OUT_HZ 44100
 #define MEDIA_AUDIO_MIN_HZ 8000
 #define MEDIA_AUDIO_MAX_HZ 96000
+#define MP3_MAX_FRAME_SAMPLES 1152  /* Per channel, up to two channels. */
+
+#define MEDIA_CATALOG_MAX_ITEMS 40
+#define MEDIA_PATH_MAX 288
+
+typedef enum {
+    MEDIA_KIND_AUDIO = 0,
+    MEDIA_KIND_PICTURE = 1,
+    MEDIA_KIND_VIDEO = 2,
+    MEDIA_KIND_COUNT = 3,
+} media_kind_t;
 
 static inline bool media_audio_rate_supported(uint32_t hz)
 {
@@ -29,8 +41,9 @@ void audio_hw_set_volume(int percent);
    which is what lets a track that simply ended run into the next one seamlessly. */
 void audio_hw_reset_stream(void);
 /* Drop audio already buffered for the speaker. Only for explicit jumps: a track the
-   user picked, or a video taking the speaker over. */
-void audio_hw_flush_output(void);
+   user picked, or a video taking the speaker over. On failure do not enqueue
+   new PCM: the output task may still reset the ring. */
+bool audio_hw_flush_output(void);
 /* False pauses the speaker: the output task stops consuming, the DMA ring drains and
    the speaker goes quiet, while the buffered PCM is kept so resuming is seamless. */
 void audio_hw_set_active(bool on);
@@ -54,6 +67,7 @@ typedef struct mp3_stream mp3_stream_t;
 /* Video audio track gets its own instance, so video resets cannot flush music. */
 mp3_stream_t *mp3_stream_video(void);
 void mp3_stream_reset(mp3_stream_t *stream);
+/* One frame per call. Reserve MP3_MAX_FRAME_SAMPLES * 2 samples for stereo. */
 int mp3_stream_feed(mp3_stream_t *stream, const uint8_t *data, int length, int16_t *pcm, int max_frames,
                     int *channels, int *sample_hz);
 /* Bytes currently buffered for the decoder. */
@@ -74,9 +88,6 @@ bool jpeg_decode_span(FILE *fp, long end_pos, uint16_t *dst, int box_w, int box_
    of work on this chip, and a screen that looks frozen is what makes people
    hammer Next (which aborts the decode) and conclude the card cannot be read. */
 void media_decode_progress(int percent);
-
-bool text_render_file(const char *path, int page, uint16_t *dst, int box_w, int box_h, int *pages,
-                      char *info, size_t info_len);
 
 /* ---- Scrolling Audio title line -------------------------------------------
    One title is measured and pre-decoded into a cell table, then drawn a viewport
@@ -100,6 +111,40 @@ int text_title_width(const title_line_t *line);
 /* Draw the width x TEXT_TITLE_LINE_H viewport at horizontal offset >= 0 px. A
    glyph straddling either edge is clipped by the pixel writer. Safe on NULL. */
 void text_title_render(const title_line_t *line, uint16_t *dst, int width, int height, int offset);
+
+/* ---- Audio title marquee subsystem (media_title.c) ------------------------ */
+void media_title_init(void);
+void media_title_mark_dirty(void);
+void media_title_set_visible(bool visible);
+bool media_title_is_visible(void);
+void media_title_update_resources(void);
+void media_title_tick(const char *title_text);
+
+/* ---- SD catalog & delete/import subsystem (media_catalog.c) --------------- */
+bool media_catalog_init(void);
+void media_catalog_free(void);
+const char *media_catalog_base_name(const char *path);
+void media_catalog_scan(portMUX_TYPE *lock);
+void media_catalog_add_file(portMUX_TYPE *lock, media_kind_t kind, const char *dir, const char *name);
+/* Count is atomic. Only media_task may read live indexes and borrowed paths. */
+int media_catalog_count(media_kind_t kind);
+int media_catalog_index(media_kind_t kind);
+void media_catalog_set_index(media_kind_t kind, int index);
+const char *media_catalog_path(media_kind_t kind, int index);
+/* All _locked functions require s_ctrl.mux. UI reads a copy under that lock. */
+int media_catalog_count_locked(media_kind_t kind);
+int media_catalog_step_locked(media_kind_t kind, int delta);
+void media_catalog_copy_view_locked(media_kind_t kind, bool card_ready, int *out_index, int *out_count,
+                                    char *name_out, size_t name_len);
+bool media_catalog_stage_import(portMUX_TYPE *lock, const char *path);
+bool media_catalog_consume_import(portMUX_TYPE *lock, bool sd_ready, media_kind_t *out_kind);
+bool media_catalog_stage_delete_locked(void);
+void media_catalog_abort_delete_locked(void);
+bool media_catalog_execute_delete(portMUX_TYPE *lock, char *detail_out, size_t detail_len);
+
+/* ---- Camera control handoff (camera_control.c <-> media.c) ---------------- */
+void media_camera_control_poll(bool sd_ready);
+void media_capture_catalog_changed(const char *path);
 
 typedef struct {
     uint16_t *bufs[2];

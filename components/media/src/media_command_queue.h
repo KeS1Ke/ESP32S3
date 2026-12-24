@@ -39,10 +39,7 @@ typedef enum media_command_kind {
     MEDIA_COMMAND_AUDIO_PAUSE,
     MEDIA_COMMAND_VIEW_NEXT,
     MEDIA_COMMAND_VIEW_PREV,
-    MEDIA_COMMAND_VIEW_PAGE_NEXT,
-    MEDIA_COMMAND_VIEW_PAGE_PREV,
     MEDIA_COMMAND_VIEW_PLAY,
-    MEDIA_COMMAND_VIEW_CYCLE,
     /* Kept across a page-epoch change. The path was chosen when the command
        was queued, so leaving the Gallery must not drop a delete already confirmed. */
     MEDIA_COMMAND_VIEW_DELETE
@@ -66,6 +63,8 @@ typedef enum {
     MEDIA_COMMAND_QUEUED,
     MEDIA_COMMAND_FULL,
 } media_command_submission_t;
+
+bool media_command_is_audio(media_command_kind_t kind);
 
 void media_command_queue_init(media_command_queue_t *queue);
 

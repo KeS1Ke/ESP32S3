@@ -69,26 +69,10 @@ static void video_back(lv_event_t *event)
     ui_go_back();
 }
 
-static void video_delete(lv_event_t *event)
-{
-    (void)event;
-    if (s_timer) lv_timer_delete(s_timer);
-    s_timer = NULL;
-    s_image = NULL;
-    s_status = NULL;
-    s_title = s_back = s_controls = s_hint = s_volume = NULL;
-    s_back_hidden = false;
-    s_shown_frame = -1;
-    s_paint_request = false;
-    /* Scaled frames go through LVGL's image cache; release that entry like the
-       Gallery does, so a later page cannot reuse a transform of a frame buffer. */
-    lv_image_cache_drop(&s_dsc);
-    memset(&s_dsc, 0, sizeof(s_dsc));
-}
-
 static void video_tick(lv_timer_t *timer)
 {
     (void)timer;
+    if (ui_page != PAGE_VIDEO || !s_image) return;
     media_view_info_t info;
     media_view_info(&info);
     const int64_t now = esp_timer_get_time();
@@ -139,15 +123,34 @@ static void video_tick(lv_timer_t *timer)
     }
 }
 
-void ui_create_video(void)
+void ui_video_leave_before_clean(bool switching)
 {
+    (void)switching;
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
     s_image = NULL;
     s_status = NULL;
     s_title = s_back = s_controls = s_hint = s_volume = NULL;
     s_back_hidden = false;
-    ui_video_show_controls(false);
     s_shown_frame = -1;
+    s_paint_request = false;
+}
+
+void ui_video_leave_after_clean(bool switching)
+{
+    (void)switching;
+    /* Scaled frames go through LVGL's image cache; release that entry like the
+       Gallery does, so a later page cannot reuse a transform of a frame buffer. */
+    lv_image_cache_drop(&s_dsc);
     memset(&s_dsc, 0, sizeof(s_dsc));
+    media_view_bound(-1);
+}
+
+void ui_video_enter(void)
+{
+    ui_video_show_controls(false);
 
     /* Black stage, no masthead: the video is the page. */
     lv_obj_set_style_bg_color(ui_root, lv_color_hex(0x000000), 0);
@@ -160,22 +163,22 @@ void ui_create_video(void)
     /* K0 is the transport key here, so the page needs its own touch return. */
     s_back = ui_button(ui_root, "< ESC", 52, 26);
     lv_obj_set_style_radius(s_back, 6, 0);
-    lv_obj_set_style_bg_color(s_back, lv_color_hex(0xFF4D00), 0);
+    lv_obj_set_style_bg_color(s_back, lv_color_hex(UI_ACCENT), 0);
     lv_obj_set_style_border_width(s_back, 0, 0);
     lv_obj_set_style_text_color(s_back, lv_color_hex(0x000000), 0);
-    lv_obj_align(s_back, LV_ALIGN_TOP_LEFT, 8, 8);
+    lv_obj_align(s_back, LV_ALIGN_TOP_LEFT, UI_MARGIN, UI_MARGIN);
     lv_obj_add_event_cb(s_back, video_back, LV_EVENT_CLICKED, NULL);
 
     s_title = ui_label(ui_root, "Video", 12, 0xFAFAFA);
     ui_pill_overlay(s_title, LV_OPA_80, 6, 10, 4);
     ui_single_line_dot(s_title, ui_screen_w - 80);
-    lv_obj_align(s_title, LV_ALIGN_TOP_RIGHT, -8, 8);
+    lv_obj_align(s_title, LV_ALIGN_TOP_RIGHT, -UI_MARGIN, UI_MARGIN);
 
     s_controls = lv_obj_create(ui_root);
-    lv_obj_set_size(s_controls, ui_screen_w - 16, 76);
-    lv_obj_align(s_controls, LV_ALIGN_BOTTOM_MID, 0, -8);
-    ui_pill_overlay(s_controls, (lv_opa_t)224, 10, 10, 8);
-    lv_obj_set_style_border_color(s_controls, lv_color_hex(0xFF4D00), 0);
+    lv_obj_set_size(s_controls, ui_screen_w - 2 * UI_MARGIN, 76);
+    lv_obj_align(s_controls, LV_ALIGN_BOTTOM_MID, 0, -UI_MARGIN);
+    ui_pill_overlay(s_controls, (lv_opa_t)224, UI_CARD_RADIUS, 10, 8);
+    lv_obj_set_style_border_color(s_controls, lv_color_hex(UI_ACCENT), 0);
     lv_obj_set_style_shadow_width(s_controls, 0, 0);
     lv_obj_set_style_outline_width(s_controls, 0, 0);
     lv_obj_clear_flag(s_controls, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
@@ -191,12 +194,6 @@ void ui_create_video(void)
     ui_single_line_dot(chord_hint, ui_screen_w - 38);
     lv_obj_align(chord_hint, LV_ALIGN_TOP_LEFT, 0, 39);
 
-    /* Holder object: cleaning the screen deletes the page timer with it. */
-    lv_obj_t *lifetime = lv_obj_create(ui_root);
-    lv_obj_remove_style_all(lifetime);
-    lv_obj_set_size(lifetime, 0, 0);
-    lv_obj_clear_flag(lifetime, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_event_cb(lifetime, video_delete, LV_EVENT_DELETE, NULL);
     s_timer = lv_timer_create(video_tick, UI_VIDEO_REFRESH_MS, NULL);
 
     /* Arm the box first, then declare the mode: the media task starts the file

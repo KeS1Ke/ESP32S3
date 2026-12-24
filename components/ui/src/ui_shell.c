@@ -1,8 +1,8 @@
+#include "ui.h"
 #include "ui_priv.h"
 #include "ui_video_keys.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "esp_err.h"
@@ -14,19 +14,7 @@
 #include "settings_store.h"
 
 static const char *TAG = "s3media_menu";
-
-#if defined(__has_include) && __has_include("camera.h")
-#include "camera.h"
-#else
-#error "camera.h required (components/camera/include); 艾拉 owns the HAL"
-#endif
-
-/* The camera HAL comes from components/camera; ui_camera.c owns the page.
-   A host backend existed in the removed simulator. GNU weak fallbacks used to
-   live here, but a weak
-   definition already satisfies the reference, so the archive members with the real
-   implementations were never pulled in: the firmware linked the stubs and ui_camera.c was
-   dead code. They also do not compile under MSVC. */
+static int s_mounted_page = -1;
 
 static void keys_camera_capture(void)
 {
@@ -44,22 +32,17 @@ static const char *orientation_name(board_orient_t orientation)
     return "unknown";
 }
 
-
-/* Physical keys -- board reports down/up (or level) only; shell times long-press (~400 ms).
-   Stacked on Sanya PR #3 / cae2f66 dispatch (+ a7aade2 menu remap). Page map (ui-v4 + camera):
-   Gallery: K0 short=back, K0 long=ask to delete the picture; K1/K2 short=prev/next, long=toggle zoom.
-            While the prompt is up: K2 deletes the file, K0 or K1 cancels.
-   Audio:   K0=play/pause, K1=previous, K2=next (one action on press, no hold map)
-   Video:   K0 short=play/pause; K1/K2=volume; hold K0 then K1/K2=previous/next
-   Camera:  K0 short=capture, K0 long=back; K1=last-shot review; K2=fit/fill cycle
-   Menu:    touch only; physical keys are ignored.
-            Home: K0=back */
-#define UI_GALLERY_DELETE_US 5000000
-#define UI_GALLERY_DELETE_NOTE_US 2000000
-
-static bool ui_gallery_delete_prompt;
-static int64_t ui_gallery_delete_deadline_us;
-static int64_t ui_gallery_delete_note_us;
+/* Physical key map (board reports down/up/level; shell times ~400 ms holds):
+ *   Menu:    touch only; physical keys are drained and ignored.
+ *   Home/Modules: K0 = back (immediate on press).
+ *   Gallery: K0 short = back, K0 long = delete confirm (K2 deletes, K0/K1 cancel);
+ *            K1/K2 short = prev/next, long = toggle zoom.
+ *   Audio:   K0 = play/pause, K1 = previous, K2 = next (immediate on press).
+ *   Video:   delegated to ui_video_keys_tick() (K0 short = play/pause,
+ *            K1/K2 = volume, hold K0 + K1/K2 = previous/next).
+ *   Camera:  K0 short = capture, K0 long = back; K1 = review; K2 = fit/fill.
+ *   Wi-Fi:   K0 short = confirm, K0 long = back; K1/K2 = prev/next AP.
+ */
 
 void ui_go_back(void)
 {
@@ -78,78 +61,18 @@ static void keys_go_back(void)
     ui_go_back();
 }
 
-static void keys_gallery_zoom(void)
-{
-    ui_gallery_zoom = !ui_gallery_zoom;
-    ui_gallery_apply_scale();
-}
-
-static bool gallery_prompt_live(void)
-{
-    if (!ui_gallery_delete_prompt) return false;
-    if (ui_page != PAGE_GALLERY || esp_timer_get_time() >= ui_gallery_delete_deadline_us) {
-        ui_gallery_delete_prompt = false;
-        return false;
-    }
-    return true;
-}
-
-static bool keys_gallery_delete_prompt(void)
-{
-    media_view_info_t info;
-    if (gallery_prompt_live()) return true;
-    media_view_info(&info);
-    if (info.mode != MEDIA_VIEW_PICTURE || info.count <= 0) return false;
-    ui_gallery_delete_prompt = true;
-    ui_gallery_delete_deadline_us = esp_timer_get_time() + UI_GALLERY_DELETE_US;
-    if (ui_gallery_status) ui_set_text(ui_gallery_status, "Delete? K2 yes");
-    ESP_LOGI(TAG, "Gallery K0 long: delete?");
-    return true;
-}
-
-bool ui_gallery_status_override(const char **text)
-{
-    if (gallery_prompt_live()) {
-        *text = "Delete? K2 yes";
-        return true;
-    }
-    if (ui_gallery_delete_note_us != 0 && esp_timer_get_time() < ui_gallery_delete_note_us) {
-        *text = "Delete failed";
-        return true;
-    }
-    ui_gallery_delete_note_us = 0;
-    return false;
-}
-
 static void keys_short(board_key_t key)
 {
-    if (ui_page == PAGE_WIFI) {
+    switch (ui_page) {
+    case PAGE_WIFI:
         if (key == BOARD_KEY_K0) ui_wifi_key_confirm();
         else if (key == BOARD_KEY_K1) ui_wifi_key_prev();
         else if (key == BOARD_KEY_K2) ui_wifi_key_next();
-        return;
-    }
-
-    if (ui_page == PAGE_MENU) return;
-    if (ui_page == PAGE_HOME || ui_page == PAGE_MODULES) {
-        if (key == BOARD_KEY_K0) keys_go_back();
-        return;
-    }
-    if (ui_page == PAGE_GALLERY) {
-        if (gallery_prompt_live()) {
-            ui_gallery_delete_prompt = false;
-            if (key == BOARD_KEY_K2) {
-                ESP_LOGI(TAG, "Gallery K2: delete");
-                if (!media_view_delete()) ui_gallery_delete_note_us = esp_timer_get_time() + UI_GALLERY_DELETE_NOTE_US;
-            }
-            return;
-        }
-        if (key == BOARD_KEY_K0) keys_go_back();
-        else if (key == BOARD_KEY_K1) media_view_step(-1);
-        else if (key == BOARD_KEY_K2) media_view_step(1);
-        return;
-    }
-    if (ui_page == PAGE_AUDIO) {
+        break;
+    case PAGE_GALLERY:
+        ui_gallery_key_short(key);
+        break;
+    case PAGE_AUDIO:
         if (key == BOARD_KEY_K0) {
             ESP_LOGI(TAG, "Audio K0: play/pause");
             media_audio_toggle();
@@ -160,9 +83,8 @@ static void keys_short(board_key_t key)
             ESP_LOGI(TAG, "Audio K2: next track");
             media_audio_next();
         }
-        return;
-    }
-    if (ui_page == PAGE_CAMERA) {
+        break;
+    case PAGE_CAMERA:
         if (key == BOARD_KEY_K0) {
             ESP_LOGI(TAG, "Camera K0: capture");
             keys_camera_capture();
@@ -173,39 +95,32 @@ static void keys_short(board_key_t key)
             ESP_LOGI(TAG, "Camera K2: fit/fill");
             ui_camera_cycle_fit();
         }
+        break;
+    default:
+        break;
     }
 }
 
-/* Returns true only when a long-press action actually ran. Home / Settings
-   have no long map, so a held key must still get its release action. */
+/* Returns true only when a long-press action actually ran; otherwise release
+ * still delivers the short-press action. */
 static bool keys_long(board_key_t key)
 {
     if (ui_page == PAGE_WIFI && key == BOARD_KEY_K0) {
         keys_go_back();
         return true;
     }
-
     if (ui_page == PAGE_GALLERY) {
-        if (key == BOARD_KEY_K0) return keys_gallery_delete_prompt();
-        if (gallery_prompt_live()) return true;
-        if (key == BOARD_KEY_K1 || key == BOARD_KEY_K2) {
-            keys_gallery_zoom();
-            return true;
-        }
-        return false;
+        return ui_gallery_key_long(key);
     }
-    if (ui_page == PAGE_CAMERA) {
-        if (key == BOARD_KEY_K0) {
-            ESP_LOGI(TAG, "Camera K0 long: back");
-            keys_go_back();
-            return true;
-        }
-        return false;
+    if (ui_page == PAGE_CAMERA && key == BOARD_KEY_K0) {
+        ESP_LOGI(TAG, "Camera K0 long: back");
+        keys_go_back();
+        return true;
     }
     return false;
 }
 
-void ui_keys_tick(void)
+static void ui_keys_tick(void)
 {
     static uint32_t s_armed;
     static uint32_t s_long_done;
@@ -217,14 +132,9 @@ void ui_keys_tick(void)
     const int64_t now = esp_timer_get_time();
 
     ui_video_keys_tick(down, up, level, now, ui_page == PAGE_VIDEO);
-    if (ui_page == PAGE_VIDEO) {
-        s_armed = s_long_done = 0;
-        return;
-    }
-
-    /* Drain edges while the touch-only menu is shown. A held menu key must not
-       carry an armed short/long action into the page opened by a touch. */
-    if (ui_page == PAGE_MENU) {
+    if (ui_page == PAGE_VIDEO || ui_page == PAGE_MENU) {
+        /* Drain edges while touch-only menu or Video owns the keys so a held
+         * key never leaks into the next page. */
         s_armed = 0;
         s_long_done = 0;
         return;
@@ -237,10 +147,7 @@ void ui_keys_tick(void)
         const int i = (int)key;
         const uint32_t bit = BOARD_KEY_MASK(key);
 
-        /* Audio has fixed key functions, regardless of hold duration.
-           Trigger once on the debounced press; holding/releasing cannot change
-           volume or turn K0 into Back. The header is the page's touch return
-           control. */
+        /* Audio has fixed press-only functions regardless of hold duration. */
         if ((down & bit) && ui_page == PAGE_AUDIO) {
             keys_short(key);
             s_armed &= ~bit;
@@ -248,10 +155,9 @@ void ui_keys_tick(void)
             continue;
         }
 
-        /* Home: K0 is immediate back. Gallery K0 stays armed so a short release
-           returns and a hold can ask to delete. */
-        if ((down & bit) && key == BOARD_KEY_K0 && ui_page == PAGE_HOME) {
-            keys_go_back();
+        /* Setting (PAGE_HOME) and Modules have K0=back only, no long-press map. */
+        if (ui_page == PAGE_HOME || ui_page == PAGE_MODULES) {
+            if ((down & bit) && key == BOARD_KEY_K0) keys_go_back();
             s_armed &= ~bit;
             s_long_done &= ~bit;
             continue;
@@ -261,23 +167,7 @@ void ui_keys_tick(void)
             s_armed |= bit;
             s_long_done &= ~bit;
             s_down_us[i] = now;
-            /* Camera K0: short=capture, long=back.
-               Host posts level before edge on holds, so:
-               - level set  → real/sim hold: arm only, wait for long or release
-                 (confirm-non-long-before-capture).
-               - level clear → short pulse: capture immediately so two sim_ctl
-                 shorts cannot coalesce/defer into a single DCIM write.
-               摄像头 K0：短按拍照 / 长按返回。host 长按先 level 后 edge，因此
-               有 level=等待长按或抬起；无 level=短脉冲立刻拍照，避免两下短按
-               被延后合并成一次落盘。 */
-            if (ui_page == PAGE_CAMERA && key == BOARD_KEY_K0) {
-                if (level & bit) continue;
-                keys_short(key);
-                s_armed &= ~bit;
-                continue;
-            }
-            /* Other pages/keys: sim_ctl short pulses (down with level never held)
-               still fire immediately as a short click. */
+            /* A key that already released between polls fires immediately. */
             if (!(level & bit)) {
                 keys_short(key);
                 s_armed &= ~bit;
@@ -301,94 +191,57 @@ void ui_keys_tick(void)
 
 void ui_show_page(void)
 {
+    const bool switching = (s_mounted_page != (int)ui_page);
+    const ui_page_ops_t *prev_ops = (s_mounted_page >= 0) ? ui_page_ops((ui_page_t)s_mounted_page) : NULL;
+
     lv_indev_reset(NULL, NULL);
-    if (ui_home_timer) {
-        lv_timer_delete(ui_home_timer);
-        ui_home_timer = NULL;
+
+    /* Phase 1: stop page timers, wipe sensitive widgets, clear static pointers. */
+    if (prev_ops && prev_ops->leave_before_clean) {
+        prev_ops->leave_before_clean(switching);
     }
-    if (ui_camera_timer) {
-        lv_timer_delete(ui_camera_timer);
-        ui_camera_timer = NULL;
-    }
-    memset(ui_home_labels, 0, sizeof(ui_home_labels));
+
+    /* Update media subsystem visibility for the destination page. */
     media_camera_visible(ui_page == PAGE_CAMERA);
-    /* Gallery and Video own the view session; every other page releases it. */
     if (ui_page != PAGE_GALLERY && ui_page != PAGE_VIDEO) media_view_halt();
-    /* Leaving pauses audio and releases title resources. The remote service
-       stays online and an explicit play can request this page again. */
     media_audio_visible(ui_page == PAGE_AUDIO);
-    /* The clean below destroys the image objects, so whatever frame was on
-       screen is gone and the media task may reuse that buffer at once. Entering
-       the Gallery rebinds on the first refresh. */
-    /* Release the Gallery lease only after its LVGL image has been destroyed. */
-    ui_gallery_delete_prompt = false;
-    ui_gallery_delete_note_us = 0;
-    ui_gallery_image = NULL;
-    ui_gallery_status = NULL;
-    ui_audio_volume_label = ui_audio_time_label = NULL;
-    ui_audio_volume_slider = NULL;
-    ui_audio_title_image = NULL;
-    ui_audio_total_label = ui_audio_status_label = NULL;
-    ui_audio_progress = NULL;
+
+    /* Phase 2: destroy all LVGL widgets on the active screen. */
     lv_obj_clean(lv_screen_active());
-    lv_image_cache_drop(&ui_gallery_image_dsc);
-    media_view_bound(-1);
-    if (ui_page != PAGE_CAMERA) ui_camera_release_resources();
-    if (ui_page != PAGE_AUDIO) {
-        lv_image_cache_drop(&ui_audio_title_dsc);
-        heap_caps_free(ui_audio_title_buf); ui_audio_title_buf = NULL;
-        heap_caps_free(ui_audio_title_mask); ui_audio_title_mask = NULL;
-    } else {
-        if (!ui_audio_title_buf) ui_audio_title_buf = heap_caps_malloc(
-            (size_t)UI_TITLE_BUF_W * UI_AUDIO_TITLE_BUF_H * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!ui_audio_title_mask) ui_audio_title_mask = heap_caps_malloc(
-            (size_t)UI_TITLE_BUF_W * UI_AUDIO_TITLE_BUF_H, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-        if (!ui_audio_title_buf || !ui_audio_title_mask) {
-            heap_caps_free(ui_audio_title_buf); ui_audio_title_buf = NULL;
-            heap_caps_free(ui_audio_title_mask); ui_audio_title_mask = NULL;
-            ESP_LOGW(TAG, "Audio title buffers unavailable; playback remains usable");
-        }
+
+    /* Phase 3: drop LVGL image caches and release PSRAM buffers / frame leases. */
+    if (prev_ops && prev_ops->leave_after_clean) {
+        prev_ops->leave_after_clean(switching);
     }
+
     ui_root = lv_screen_active();
     lv_obj_clear_flag(ui_root, LV_OBJ_FLAG_SCROLLABLE);
-    if (ui_page == PAGE_MENU) {
-        ui_create_menu();
-        return;
+    if (ui_page != PAGE_MENU) {
+        /* Inner pages: calm solid backdrop with a subtle vertical lift. */
+        lv_obj_set_style_bg_color(ui_root, lv_color_hex(UI_BG_TOP), 0);
+        lv_obj_set_style_bg_grad_color(ui_root, lv_color_hex(UI_BG_BOTTOM), 0);
+        lv_obj_set_style_bg_grad_dir(ui_root, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_opa(ui_root, LV_OPA_COVER, 0);
     }
-    /* Inner pages: calm solid backdrop with a very slight vertical lift. */
-    lv_obj_set_style_bg_color(ui_root, lv_color_hex(UI_BG_TOP), 0);
-    lv_obj_set_style_bg_grad_color(ui_root, lv_color_hex(UI_BG_BOTTOM), 0);
-    lv_obj_set_style_bg_grad_dir(ui_root, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(ui_root, LV_OPA_COVER, 0);
-    /* 卢基尼 owns the create dispatch (incl. PAGE_CAMERA → ui_create_camera). */
-    ui_create_for_page(ui_page);
 
+    s_mounted_page = (int)ui_page;
+    const ui_page_ops_t *next_ops = ui_page_ops(ui_page);
+    if (next_ops && next_ops->enter) {
+        next_ops->enter();
+    }
 }
 
 static bool orientation_apply(board_orient_t next)
 {
-    if (!board_lcd_wait_idle()) return false;
-    const bool portrait = next == BOARD_ORIENT_PORTRAIT || next == BOARD_ORIENT_PORTRAIT_INV;
-    const bool inverted = next == BOARD_ORIENT_LANDSCAPE_INV || next == BOARD_ORIENT_PORTRAIT_INV;
-    esp_lcd_panel_handle_t panel = board_lcd_panel();
-    /* A failed register write must not reset the board: the current pose is still
-       usable, so log, report the failure and let the caller retry later. A partial
-       swap/mirror pair (swap went through, mirror did not) is treated as a failure
-       too, which is rare enough to be covered by the same log. */
-    esp_err_t err = esp_lcd_panel_swap_xy(panel, !portrait);
-    if (err == ESP_OK) {
-        err = portrait ? esp_lcd_panel_mirror(panel, inverted, inverted)
-                       : esp_lcd_panel_mirror(panel, !inverted, inverted);
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Panel reconfiguration for %s failed (%s)", orientation_name(next), esp_err_to_name(err));
+    if (!board_lcd_set_orientation(next)) {
+        ESP_LOGW(TAG, "Panel reconfiguration for %s failed", orientation_name(next));
         return false;
     }
+    const bool portrait = next == BOARD_ORIENT_PORTRAIT || next == BOARD_ORIENT_PORTRAIT_INV;
     ui_screen_w = portrait ? BOARD_LCD_NATIVE_WIDTH : BOARD_LCD_WIDTH;
     ui_screen_h = portrait ? BOARD_LCD_NATIVE_HEIGHT : BOARD_LCD_HEIGHT;
     lv_display_set_resolution(ui_display, ui_screen_w, ui_screen_h);
     ui_orientation = next;
-    board_touch_set_orientation(next);
     ui_show_page();
     ESP_LOGI(TAG, "Orientation changed to %s (%dx%d)", orientation_name(next), ui_screen_w, ui_screen_h);
     return true;
@@ -433,10 +286,12 @@ static void lvgl_task(void *arg)
                     ui_page = PAGE_AUDIO;
                     ui_rebuild_requested = true;
                     apply_pending();
-                } else media_audio_visible(true);
+                } else {
+                    media_audio_visible(true);
+                }
             }
         }
-        // Read touch before deciding to rotate, so a press during the previous delay is visible.
+        /* Read touch before deciding to rotate, so a press during the previous delay is visible. */
         uint32_t wait_ms = lv_timer_handler();
         ui_keys_tick();
         apply_pending();
@@ -488,7 +343,8 @@ static void lvgl_task(void *arg)
                 apply_pending();
             }
         }
-        if (wait_ms < 10) wait_ms = 10;
+        const uint32_t min_wait_ms = (ui_page == PAGE_VIDEO) ? UI_VIDEO_REFRESH_MS : 10;
+        if (wait_ms < min_wait_ms) wait_ms = min_wait_ms;
         if (wait_ms > 100) wait_ms = 100;
         vTaskDelay(pdMS_TO_TICKS(wait_ms));
     }
@@ -510,26 +366,20 @@ static void lvgl_tick(void *arg)
     lv_tick_inc(2);
 }
 
-void ui_start(uint32_t active_modules)
+void ui_start(const settings_t *initial_settings)
 {
-    ui_active_modules = active_modules;
-    ui_modules = active_modules;
-    settings_t settings = {.auto_rotate = ui_auto_rotate, .accent_cyan = ui_accent_cyan,
-                           .modules = active_modules};
-    if (settings_store_load(&settings) == ESP_OK) {
-        ui_auto_rotate = settings.auto_rotate;
-        ui_accent_cyan = settings.accent_cyan;
-        ui_modules = settings.modules;
+    if (initial_settings) {
+        ui_auto_rotate = initial_settings->auto_rotate;
+        ui_accent_cyan = initial_settings->accent_cyan;
+        ui_modules = initial_settings->modules;
+        ui_active_modules = initial_settings->modules;
+    } else {
+        ui_auto_rotate = true;
+        ui_accent_cyan = false;
+        ui_modules = SETTINGS_MODULES_ALL;
+        ui_active_modules = SETTINGS_MODULES_ALL;
     }
 
-    ESP_ERROR_CHECK((size_t)(_binary_menu_bg_320x240_rgb565_end - _binary_menu_bg_320x240_rgb565_start) ==
-                            BOARD_LCD_WIDTH * BOARD_LCD_HEIGHT * sizeof(uint16_t)
-                        ? ESP_OK
-                        : ESP_ERR_INVALID_SIZE);
-    ESP_ERROR_CHECK((size_t)(_binary_menu_bg_240x320_rgb565_end - _binary_menu_bg_240x320_rgb565_start) ==
-                            BOARD_LCD_NATIVE_WIDTH * BOARD_LCD_NATIVE_HEIGHT * sizeof(uint16_t)
-                        ? ESP_OK
-                        : ESP_ERR_INVALID_SIZE);
     ESP_ERROR_CHECK((size_t)(_binary_school_320x240_rgb565_end - _binary_school_320x240_rgb565_start) ==
                             BOARD_LCD_WIDTH * BOARD_LCD_HEIGHT * sizeof(uint16_t)
                         ? ESP_OK
@@ -563,7 +413,7 @@ void ui_start(uint32_t active_modules)
         ESP_ERROR_CHECK(bytes == UI_ICON_BYTES ? ESP_OK : ESP_ERR_INVALID_SIZE);
     }
 
-        board_accel_on_changed(accel_changed);
+    board_accel_on_changed(accel_changed);
     lv_init();
     ui_display = lv_display_create(BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT);
     size_t buffer_size = BOARD_LCD_WIDTH * BOARD_LCD_DRAW_LINES * sizeof(lv_color16_t);
@@ -595,7 +445,6 @@ void ui_start(uint32_t active_modules)
     ESP_ERROR_CHECK(esp_timer_start_periodic(tick_timer, 2000));
 
     ui_show_page();
-    lv_timer_create(ui_refresh_media, UI_MEDIA_REFRESH_MS, NULL);
     lv_indev_t *touch = lv_indev_create();
     lv_indev_set_type(touch, LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(touch, board_touch_read);

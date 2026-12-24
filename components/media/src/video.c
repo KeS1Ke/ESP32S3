@@ -10,18 +10,6 @@
 
 static const char *TAG = "s3media_video";
 
-/* Frame totals of the playback in progress, accumulated across the recursive
-   LIST rec walk so one line at the end reports the whole file. Video runs on the
-   media task only and is not reentrant (same contract as the static buffers in
-   play_movi). */
-static int play_shown;
-static int play_dropped;
-static int play_drop_audio;
-static int play_drop_late;
-static int play_drop_busy;
-static int play_decode_n;
-static int64_t play_decode_us;
-
 /* Depth caps for the two self-recursive walks below. The recursion follows nesting the
    file declares, so without a cap a hand-made AVI decides how deep it goes and each
    level costs a frame on a 32 KB stack. One nested LIST is legitimate in both walks
@@ -45,11 +33,23 @@ static int64_t play_decode_us;
 /* Skip a JPEG only when the software ring itself is about to run out. */
 #define VIDEO_AUDIO_FLOOR_MS 20
 
+/* Per-file playback clock and cumulative counters passed across recursive
+   LIST rec walks so frame totals, consecutive-reject limits, and end status
+   stay coherent across interleaved AVI 1.0 groups with no file-scope counters. */
 typedef struct {
     int64_t origin;
     int64_t frames;
     int64_t decode_us;
-} video_clock_t;
+    int shown;
+    int rejected;
+    int dropped;
+    int drop_audio;
+    int drop_late;
+    int drop_busy;
+    int decode_n;
+    int64_t decode_total_us;
+    bool abort;
+} video_playback_t;
 
 typedef struct {
     int us_frame;
@@ -94,10 +94,8 @@ static bool chunk_next(FILE *fp, long end, uint32_t size, long *next)
 }
 
 static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *target, int depth,
-                      video_clock_t *clock)
+                      video_playback_t *pb)
 {
-    int shown = 0;
-    int rejected = 0;
     mp3_stream_t *mp3 = NULL;
     if (info->aud_format == 0x0055) mp3 = mp3_stream_video();
     /* Reset only when entering the top-level walk: AVI 1.0 allows one LIST rec
@@ -107,11 +105,15 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
        the DAC is dropped: it belongs to a stream that is no longer playing. */
     if (depth == 0) {
         if (mp3) mp3_stream_reset(mp3);
-        audio_hw_flush_output();
+        if (!audio_hw_flush_output()) {
+            pb->abort = true;
+            snprintf(target->info, target->info_len, "Audio reset timeout");
+            return;
+        }
         audio_hw_reset_stream();
         audio_hw_set_active(true);
     }
-    while (ftell(fp) + 8 <= end && media_video_wait_pause(target, &clock->origin)) {
+    while (!pb->abort && ftell(fp) + 8 <= end && media_video_wait_pause(target, &pb->origin)) {
         char id[4];
         if (!read_full(fp, id, 4)) break;
         uint32_t size = read_u32(fp);
@@ -120,7 +122,7 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
         if (memcmp(id, "LIST", 4) == 0) {
             char type[4];
             if (read_full(fp, type, 4) && memcmp(type, "rec ", 4) == 0 && depth < MOVI_MAX_DEPTH) {
-                play_movi(fp, next, info, target, depth + 1, clock);
+                play_movi(fp, next, info, target, depth + 1, pb);
             }
             /* Past the cap the group is skipped, not abandoned: falling through to the
                fseek below walks on from `next`, so the rest of this LIST still plays. */
@@ -133,14 +135,14 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
             bool mjpg = info->compression == 0x47504A4D || info->compression == 0;
             if (jpeg || (mjpg && magic[0] == 0xFF)) {
                 const int interval = info->us_frame;
-                const int64_t slot = clock->frames++ * interval;
-                uint32_t reserve_ms = (uint32_t)((clock->decode_us + 999) / 1000) + VIDEO_AUDIO_MARGIN_MS;
+                const int64_t slot = pb->frames++ * interval;
+                uint32_t reserve_ms = (uint32_t)((pb->decode_us + 999) / 1000) + VIDEO_AUDIO_MARGIN_MS;
                 if (reserve_ms > VIDEO_AUDIO_MAX_RESERVE_MS) reserve_ms = VIDEO_AUDIO_MAX_RESERVE_MS;
                 const int64_t lookahead_us = (reserve_ms + VIDEO_AUDIO_IN_FLIGHT_MS) * 1000LL;
                 /* Catch-up may skip waits to reach the following audio chunk, but
                    never scan an entire missing/short soundtrack at full speed. */
-                while (media_video_wait_pause(target, &clock->origin) &&
-                       esp_timer_get_time() + lookahead_us < clock->origin + slot) {
+                while (media_video_wait_pause(target, &pb->origin) &&
+                       esp_timer_get_time() + lookahead_us < pb->origin + slot) {
                     vTaskDelay(1);
                 }
                 if (__atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) break;
@@ -150,13 +152,13 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
                    consume their timestamp without spending more time decoding. */
                 const bool audio_short =
                     info->aud_channels > 0 && audio_out_fill_ms() < VIDEO_AUDIO_FLOOR_MS;
-                const bool late = esp_timer_get_time() >= clock->origin + slot + interval;
+                const bool late = esp_timer_get_time() >= pb->origin + slot + interval;
                 const bool busy = serial >= 0 && serial == __atomic_load_n(target->bound, __ATOMIC_ACQUIRE);
                 if (audio_short || late || busy) {
-                    if (audio_short) ++play_drop_audio;
-                    else if (late) ++play_drop_late;
-                    else ++play_drop_busy;
-                    ++play_dropped;
+                    if (audio_short) ++pb->drop_audio;
+                    else if (late) ++pb->drop_late;
+                    else ++pb->drop_busy;
+                    ++pb->dropped;
                 } else {
                     int box_w = __atomic_load_n(target->box_w, __ATOMIC_ACQUIRE);
                     int box_h = __atomic_load_n(target->box_h, __ATOMIC_ACQUIRE);
@@ -171,41 +173,42 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
                     /* React immediately to a slow frame, then decay the reserve
                        gradually so a cheap frame does not erase the safety margin. */
                     const int decode_dt = (int)(esp_timer_get_time() - decode_d0);
-                    play_decode_us += decode_dt;
-                    ++play_decode_n;
-                    clock->decode_us = decode_dt > clock->decode_us ? decode_dt :
-                                       (clock->decode_us * 7 + decode_dt) / 8;
+                    pb->decode_total_us += decode_dt;
+                    ++pb->decode_n;
+                    pb->decode_us = decode_dt > pb->decode_us ? decode_dt :
+                                    (pb->decode_us * 7 + decode_dt) / 8;
                     if (__atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) break;
                     if (decoded) {
                         target->publish(back, out_w, out_h);
-                        shown++;
-                        ++play_shown;
+                        ++pb->shown;
                         /* Both failure branches below share this counter; a frame that
                            reached the buffer clears it, so only consecutive undecodable
                            frames stop the video (as documented). */
-                        rejected = 0;
-                        snprintf(target->info, target->info_len, "MJPEG %d frames", shown);
+                        pb->rejected = 0;
+                        snprintf(target->info, target->info_len, "MJPEG %d frames", pb->shown);
                         target->publish_status();
-                    } else if (++rejected > 4) {
+                    } else if (++pb->rejected > 4) {
                         snprintf(target->info, target->info_len, "Cannot decode video");
+                        pb->abort = true;
                         break;
                     }
                 }
                 /* Do not sleep while the next audio chunk is needed. Re-evaluate
                    the deadline after pause shifts the shared clock, including rec
                    groups. One tick also yields on configurations below 1 kHz. */
-                while (media_video_wait_pause(target, &clock->origin) &&
-                       esp_timer_get_time() < clock->origin + clock->frames * interval) {
+                while (media_video_wait_pause(target, &pb->origin) &&
+                       esp_timer_get_time() < pb->origin + pb->frames * interval) {
                     if (info->aud_channels > 0 && audio_out_fill_ms() < VIDEO_AUDIO_FLOOR_MS) break;
                     vTaskDelay(1);
                 }
-            } else if (++rejected > 2) {
+            } else if (++pb->rejected > 2) {
                 snprintf(target->info, target->info_len, "Unsupported video");
+                pb->abort = true;
                 break;
             }
         } else if (id[2] == 'w' && id[3] == 'b' && info->aud_channels > 0) {
             uint32_t left = size;
-            while (left > 0 && media_video_wait_pause(target, &clock->origin)) {
+            while (left > 0 && media_video_wait_pause(target, &pb->origin)) {
                 /* Off the stack because play_movi recurses: automatic here would reserve
                    ~4 KB in every frame including the recursive ones. The parent is inside
                    the LIST branch while the child runs, so no two frames use these at once.
@@ -226,13 +229,14 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
                 } else if (info->aud_format == 0x0055 && mp3) {
                     /* Same reason as raw[] above: this one alone costs 4.6 KB per frame.
                        Same contract too: media task only, single-threaded, not reentrant. */
-                    static EXT_RAM_BSS_ATTR int16_t decoded[1152 * 2];
-                    int guard = 0;
+                    static EXT_RAM_BSS_ATTR int16_t decoded[MP3_MAX_FRAME_SAMPLES * 2];
+                    /* Feed the bytes once, then drain every complete frame.
+                       Each successful decode consumes compressed bytes. */
                     int fed = (int)take;
                     const uint8_t *cursor = raw;
-                    while (guard++ < 8 && media_video_wait_pause(target, &clock->origin)) {
+                    while (media_video_wait_pause(target, &pb->origin)) {
                         int ch = 0, hz = 0;
-                        int frames = mp3_stream_feed(mp3, cursor, fed, decoded, 1152, &ch, &hz);
+                        int frames = mp3_stream_feed(mp3, cursor, fed, decoded, MP3_MAX_FRAME_SAMPLES, &ch, &hz);
                         cursor = NULL;
                         fed = 0;
                         if (frames <= 0) break;
@@ -243,13 +247,13 @@ static void play_movi(FILE *fp, long end, avi_info_t *info, video_target_t *targ
         }
         if (fseek(fp, next, SEEK_SET) != 0) break;
     }
-    if (shown > 0 && !__atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) {
-        snprintf(target->info, target->info_len, "Ended, %d frames", shown);
-    }
     if (depth == 0) {
-        const int avg_us = play_decode_n > 0 ? (int)(play_decode_us / play_decode_n) : 0;
+        if (pb->shown > 0 && !pb->abort && !__atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) {
+            snprintf(target->info, target->info_len, "Ended, %d frames", pb->shown);
+        }
+        const int avg_us = pb->decode_n > 0 ? (int)(pb->decode_total_us / pb->decode_n) : 0;
         ESP_LOGI(TAG, "video finished: %d shown, %d dropped (audio %d, late %d, busy %d), decode avg %d us",
-                 play_shown, play_dropped, play_drop_audio, play_drop_late, play_drop_busy, avg_us);
+                 pb->shown, pb->dropped, pb->drop_audio, pb->drop_late, pb->drop_busy, avg_us);
     }
 }
 
@@ -330,11 +334,6 @@ bool video_play_file(const char *path, video_target_t *target)
     }
     avi_info_t info = {.us_frame = 40000};
     bool played = false;
-    play_shown = 0;
-    play_dropped = 0;
-    play_drop_audio = play_drop_late = play_drop_busy = 0;
-    play_decode_n = 0;
-    play_decode_us = 0;
     while (!__atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) {
         if (ftell(fp) + 8 > end) break;
         char id[4];
@@ -360,9 +359,9 @@ bool video_play_file(const char *path, video_target_t *target)
                     info.aud_format = 0;
                 }
                 snprintf(target->info, target->info_len, "MJPEG");
-                video_clock_t clock = {.origin = esp_timer_get_time(), .decode_us = 10000};
-                play_movi(fp, next, &info, target, 0, &clock);
-                played = true;
+                video_playback_t pb = {.origin = esp_timer_get_time(), .decode_us = 10000};
+                play_movi(fp, next, &info, target, 0, &pb);
+                played = !pb.abort;
                 break;
             }
         }
@@ -370,7 +369,7 @@ bool video_play_file(const char *path, video_target_t *target)
     }
     if (played && __atomic_load_n(target->stop, __ATOMIC_ACQUIRE)) {
         audio_hw_set_active(false);
-        audio_hw_flush_output();
+        (void)audio_hw_flush_output();
     }
     fclose(fp);
     mp3_stream_video_release();

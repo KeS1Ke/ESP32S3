@@ -4,7 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "camera.h"
 #include "driver/i2c_master.h"
+#include "esp_err.h"
 
 /* Audio-page commands are rejected when Audio was disabled at boot.
    Video/camera still share the media task and audio hardware. */
@@ -19,8 +21,14 @@ bool media_sd_ready(void);
 bool media_import_file(const char *path);
 void media_sd_summary(char *buffer, size_t length);
 
+typedef enum {
+    MEDIA_PLAYER_STOPPED = 0,
+    MEDIA_PLAYER_PLAYING = 1,
+    MEDIA_PLAYER_PAUSED = 2,
+} media_player_state_t;
+
 typedef struct {
-    int state;
+    media_player_state_t state;
     int index;
     int count;
     int position_ms;
@@ -35,13 +43,15 @@ void media_audio_info(media_audio_info_t *out);
    under the same lock the media task commits under, so the pixels, their
    box and the id always belong together. Returns false when nothing usable is
    published, when last_id matches the published id, or when the published box
-   does not fit the caller's buffer, before touching it or the output parameters. Use last_id = -1 to force the first copy.
+   does not fit the caller's buffer, before touching it or the output parameters.
+   Use last_id = -1 to force the first copy.
    On success *out_w / *out_h / *out_id describe the pixels copied:
    the box the draw used, never a request that has not been rendered yet. */
 bool media_audio_title_copy(int last_id, uint16_t *dst, int dst_cap_w, int dst_cap_h, int *out_w, int *out_h, int *out_id);
 /* Explicit idempotent actions are evaluated by the media task, not from a
-   potentially stale UI/recognizer state snapshot. Explicit play permits background
-   playback; pause or a physical toggle clears that override. false means not queued. */
+   potentially stale UI/recognizer state snapshot. Explicit play requests the
+   Audio page when it is hidden (leaving pauses playback); pause or a physical
+   toggle dismisses a pending page request. false means not queued. */
 typedef enum { MEDIA_AUDIO_PLAY, MEDIA_AUDIO_PAUSE, MEDIA_AUDIO_NEXT, MEDIA_AUDIO_PREV } media_audio_action_t;
 bool media_audio_control(media_audio_action_t action);
 void media_audio_toggle(void);
@@ -59,14 +69,12 @@ void media_title_area(int width, int height);
 bool media_audio_page_requested(void);
 void media_audio_visible(bool visible);
 
-typedef enum { MEDIA_VIEW_PICTURE = 0, MEDIA_VIEW_VIDEO = 1, MEDIA_VIEW_TEXT = 2 } media_view_t;
+typedef enum { MEDIA_VIEW_PICTURE = 0, MEDIA_VIEW_VIDEO = 1 } media_view_t;
 
 typedef struct {
     media_view_t mode;
     int index;
     int count;
-    int page;
-    int pages;
     bool playing;
     bool paused;
     int frame_id;
@@ -89,42 +97,25 @@ void media_view_set_mode(media_view_t mode);
 void media_view_info(media_view_info_t *out);
 void media_view_request(int box_w, int box_h);
 void media_view_step(int delta);
-/* Unlink the picture on screen and drop it from the catalog. The path is
+/* Reject a stale confirmation unless frame_id still matches both the displayed
+   picture and the catalog selection. The path is
    copied here, before the command is queued, so a later step cannot make the
    delete land on a different file. The media task does the unlink. Returns
    false when the Gallery is not open, the card has no picture, a delete is
    already waiting, or the queue rejects it. Leaving the page does not cancel
    a delete that was accepted. */
-bool media_view_delete(void);
-void media_view_page(int delta);
+bool media_view_delete(int frame_id);
 void media_view_play_toggle(void);
 void media_view_halt(void);
 /* UI reports which frame id it currently displays, or -1 when none. The media
    task will not overwrite the buffer holding that id. */
 void media_view_bound(int frame_id);
 
-/* ---- Camera capture → /sdcard/DCIM ---------------------------------------
-   萨尼娅 owns this API. Always writes IMG_NNNN.JPG: a JPEG still is passed
-   through, an RGB565 still is encoded to JPEG (quality 80). NNNN is the
-   highest existing IMG_* number in DCIM plus one. Gallery scans DCIM as a
-   second picture root. Prefer calling from the media task, not the LVGL thread. */
-
-#if defined(__has_include) && __has_include("camera.h")
-#include "camera.h"
-#else
-/* Mirror of the frozen camera_still_t in camera.h until 艾拉 lands the
-   components/camera package. Dropped automatically once camera.h is visible. */
-typedef struct {
-    uint8_t *data;
-    size_t len;
-    int width;
-    int height;
-    bool is_jpeg;
-} camera_still_t;
-#endif
-
-#include "esp_err.h"
-
+/* ---- Camera capture -> /sdcard/DCIM --------------------------------------
+   Always writes IMG_NNNN.JPG: a JPEG still is passed through, an RGB565 still
+   is encoded to JPEG (quality 80). NNNN is the highest existing IMG_* number
+   in DCIM plus one. Gallery scans DCIM as a second picture root. Prefer calling
+   from the media task, not the LVGL thread. */
 esp_err_t media_capture_save(const camera_still_t *still, char *path_out, size_t path_out_len);
 int media_capture_count(void);
 

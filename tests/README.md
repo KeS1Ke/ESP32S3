@@ -12,9 +12,9 @@
 | `run_media_command_tests.py` | 生产 FIFO 九组契约（满队、环绕、只读窥视、页面代次过滤） |
 | `run_module_tests.py` | `media_command_queue` 视图与 Audio 命令准入 |
 | `run_audio_page_tests.py` | 显式播放等待 Audio 页、离页暂停、回页续播 |
-| `run_video_controls_tests.py` | Video 实体键状态机（`ui_video_keys`）、音量步进边界与暂停期更新（`media_controls`） |
+| `run_video_controls_tests.py` | Video 实体键状态机、音量步进与暂停期更新、AVI 的 MP3 跨块解码与尾帧排空、音频清空超时 |
 | `run_voice_tests.py` | 63 抽头标量重采样与抗混叠、识别策略、模型目录校验、会话生命周期与媒体命令 |
-| `run_wifi_tests.py` | STA 连接事件、凭据拷贝清零、断连回滚、`forget` 门控与 `wifi_store` NVS 持久化 |
+| `run_wifi_tests.py` | STA 连接事件、扫描失败与连续扫描期间的重连、凭据清零、断连回滚、`forget` 门控与 NVS 持久化 |
 | `run_scan_tests.py` | 扫描队列、异步启动、排序去重及失败路径 |
 | `run_remote_tests.py` | 手机控制协议、配对与撤销、服务关闭重试、浏览器状态机（`test_remote_web.cjs`）与分块上传 |
 

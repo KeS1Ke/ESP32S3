@@ -2,7 +2,8 @@
 
 #include <stdint.h>
 
-void ui_start(uint32_t active_modules);
+#include "settings_store.h"
 
-/* Poll board_keys; page-aware short/long (~400 ms) dispatch. See ui_shell.c. */
-void ui_keys_tick(void);
+/* Start the LVGL display, input, and UI task using settings already loaded by
+ * main.c. Falls back to default settings when initial_settings is NULL. */
+void ui_start(const settings_t *initial_settings);

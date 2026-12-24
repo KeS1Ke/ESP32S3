@@ -10,15 +10,22 @@
 #include "esp_timer.h"
 
 static const char *TAG = "s3media_menu";
-static lv_obj_t *voice_btn;
-static lv_obj_t *voice_label;
-static lv_obj_t *remote_btn;
-static lv_obj_t *remote_label;
-static lv_obj_t *remote_qr;
+static lv_timer_t *s_home_timer;
+static lv_obj_t *s_home_labels[3];
+static lv_obj_t *s_voice_btn;
+static lv_obj_t *s_voice_title;
+static lv_obj_t *s_voice_label;
+static lv_obj_t *s_remote_btn;
+static lv_obj_t *s_remote_title;
+static lv_obj_t *s_remote_label;
+static lv_obj_t *s_remote_card;
+static lv_obj_t *s_remote_addr_label;
+static lv_obj_t *s_remote_pin_label;
+static lv_obj_t *s_remote_qr;
 static lv_obj_t *s_sram_bar;
 static lv_obj_t *s_psram_bar;
-static bool remote_scan_mode;
-static char remote_qr_address[48];
+static bool s_remote_scan_mode;
+static char s_remote_qr_address[48];
 static bool s_voice_enabled_cache;
 static bool s_remote_enabled_cache;
 
@@ -49,45 +56,58 @@ static void home_refresh(lv_timer_t *timer)
     const bool audio_module = SETTINGS_MODULE_ON(ui_active_modules, SETTINGS_MODULE_AUDIO);
     s_voice_enabled_cache = voice.enabled && audio_module;
 
-    if (!audio_module) ui_set_text(voice_label, "Needs Audio module");
-    else ui_set_text(voice_label, voice.error == ESP_ERR_NO_MEM ? "Low memory"
-                                                               : voice_control_state_text(voice.state));
-    if (voice_btn) {
-        lv_obj_t *vt = lv_obj_get_child(voice_btn, 0);
-        style_bento_toggle(voice_btn, vt, voice_label, s_voice_enabled_cache, UI_ACCENT2,
-                           ui_accent_cyan ? 0xFFFFFF : 0x000000, !audio_module);
-    }
+    if (!audio_module) ui_set_text(s_voice_label, "Needs Audio module");
+    else ui_set_text(s_voice_label, voice.error == ESP_ERR_NO_MEM ? "Low memory"
+                                                                  : voice_control_state_text(voice.state));
+    style_bento_toggle(s_voice_btn, s_voice_title, s_voice_label, s_voice_enabled_cache, UI_ACCENT2,
+                       ui_accent_cyan ? 0xFFFFFF : 0x000000, !audio_module);
 
     remote_status_t remote;
     remote_control_status(&remote);
     s_remote_enabled_cache = remote.enabled;
-    char detail[112];
-    if (remote.error == ESP_ERR_NO_MEM) snprintf(detail, sizeof(detail), "Low memory");
-    else if (remote.error != ESP_OK) snprintf(detail, sizeof(detail), "Remote error");
-    else if (!remote.enabled) snprintf(detail, sizeof(detail), "%s", remote.running ? "Stopping..." : "Port 8080 idle");
-    else if (!remote.running) snprintf(detail, sizeof(detail), "Starting...");
-    else if (!remote.address[0]) snprintf(detail, sizeof(detail), "Need Wi-Fi");
-    else snprintf(detail, sizeof(detail), "%s\n%s%s", remote.address,
-                  remote.paired ? "Paired" : "PIN: ", remote.paired ? "" : remote.pin);
-    ui_set_text(remote_label, detail);
-    if (remote_btn) {
-        lv_obj_t *rt = lv_obj_get_child(remote_btn, 0);
-        style_bento_toggle(remote_btn, rt, remote_label, remote.enabled, 0x3B82F6, 0xFFFFFF, false);
+
+    const bool remote_ready = remote.enabled && remote.running &&
+                              remote.error == ESP_OK && remote.address[0] != '\0';
+    char tile_detail[48];
+    if (remote.error == ESP_ERR_NO_MEM) snprintf(tile_detail, sizeof(tile_detail), "Low memory");
+    else if (remote.error != ESP_OK) snprintf(tile_detail, sizeof(tile_detail), "Remote error");
+    else if (!remote.enabled) snprintf(tile_detail, sizeof(tile_detail), "%s",
+                                       remote.running ? "Stopping..." : "Port 8080 idle");
+    else if (!remote.running) snprintf(tile_detail, sizeof(tile_detail), "Starting...");
+    else if (!remote.address[0]) snprintf(tile_detail, sizeof(tile_detail), "Need Wi-Fi");
+    else if (remote.paired) snprintf(tile_detail, sizeof(tile_detail), "Paired");
+    else snprintf(tile_detail, sizeof(tile_detail), "PIN: %s", remote.pin);
+    ui_set_text(s_remote_label, tile_detail);
+    style_bento_toggle(s_remote_btn, s_remote_title, s_remote_label, remote.enabled, 0x3B82F6, 0xFFFFFF, false);
+
+    /* Full-width card shows both the complete URL and 6-digit PIN without clipping
+     * in both landscape (320x240) and portrait (240x320). */
+    if (s_remote_card && s_remote_addr_label && s_remote_pin_label) {
+        if (remote_ready) {
+            char pin_line[48];
+            if (remote.paired) snprintf(pin_line, sizeof(pin_line), "Status: Paired");
+            else snprintf(pin_line, sizeof(pin_line), "PIN: %s", remote.pin);
+            ui_set_text(s_remote_addr_label, remote.address);
+            ui_set_text(s_remote_pin_label, pin_line);
+            lv_obj_set_style_text_color(s_remote_pin_label,
+                                        lv_color_hex(remote.paired ? UI_ACCENT2 : UI_ACCENT), 0);
+            lv_obj_remove_flag(s_remote_card, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(s_remote_card, LV_OBJ_FLAG_HIDDEN);
+        }
     }
 
-    if (remote_qr) {
-        const bool ready = remote.enabled && remote.running &&
-                           remote.error == ESP_OK && remote.address[0];
-        if (!ready) {
-            lv_obj_add_flag(lv_obj_get_parent(remote_qr), LV_OBJ_FLAG_HIDDEN);
-            remote_qr_address[0] = 0;
-        } else if (strcmp(remote_qr_address, remote.address)) {
-            if (lv_qrcode_update(remote_qr, remote.address, strlen(remote.address)) == LV_RESULT_OK) {
-                snprintf(remote_qr_address, sizeof(remote_qr_address), "%s", remote.address);
-                lv_obj_remove_flag(lv_obj_get_parent(remote_qr), LV_OBJ_FLAG_HIDDEN);
+    if (s_remote_qr) {
+        if (!remote_ready) {
+            lv_obj_add_flag(lv_obj_get_parent(s_remote_qr), LV_OBJ_FLAG_HIDDEN);
+            s_remote_qr_address[0] = 0;
+        } else if (strcmp(s_remote_qr_address, remote.address) != 0) {
+            if (lv_qrcode_update(s_remote_qr, remote.address, strlen(remote.address)) == LV_RESULT_OK) {
+                snprintf(s_remote_qr_address, sizeof(s_remote_qr_address), "%s", remote.address);
+                lv_obj_remove_flag(lv_obj_get_parent(s_remote_qr), LV_OBJ_FLAG_HIDDEN);
             } else {
-                lv_obj_add_flag(lv_obj_get_parent(remote_qr), LV_OBJ_FLAG_HIDDEN);
-                ui_set_text(remote_label, "QR error - use address");
+                lv_obj_add_flag(lv_obj_get_parent(s_remote_qr), LV_OBJ_FLAG_HIDDEN);
+                ui_set_text(s_remote_label, "QR err - see URL");
             }
         }
     }
@@ -102,7 +122,7 @@ static void home_refresh(lv_timer_t *timer)
              (unsigned long long)(uptime / 60), (unsigned long long)(uptime % 60));
     snprintf(text[2], sizeof(text[2]), "SD %s", summary);
     for (int i = 0; i < 3; ++i) {
-        if (ui_home_labels[i]) ui_set_text(ui_home_labels[i], text[i]);
+        if (s_home_labels[i]) ui_set_text(s_home_labels[i], text[i]);
     }
 
     if (s_sram_bar) {
@@ -161,23 +181,16 @@ static void wifi_event(lv_event_t *event)
 static void remote_scan_event(lv_event_t *event)
 {
     (void)event;
-    remote_scan_mode = !remote_scan_mode;
+    s_remote_scan_mode = !s_remote_scan_mode;
     ui_rebuild_requested = true;
 }
 
 static lv_obj_t *make_bento_tile(lv_obj_t *parent, int w, int h, const char *kicker, const char *val,
-                                 lv_obj_t **out_sub)
+                                 lv_obj_t **out_title, lv_obj_t **out_sub)
 {
     lv_obj_t *btn = lv_button_create(parent);
     lv_obj_set_size(btn, w, h);
-    lv_obj_set_style_radius(btn, UI_CARD_RADIUS, 0);
-    lv_obj_set_style_bg_color(btn, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
-    lv_obj_set_style_border_color(btn, lv_color_hex(UI_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_set_style_outline_width(btn, 0, 0);
+    ui_panel_style(btn, UI_CARD_RADIUS);
     lv_obj_set_style_pad_hor(btn, 8, 0);
     lv_obj_set_style_pad_ver(btn, 6, 0);
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
@@ -188,21 +201,29 @@ static lv_obj_t *make_bento_tile(lv_obj_t *parent, int w, int h, const char *kic
     lv_obj_t *sub = ui_label(btn, val, 12, UI_TEXT_MUTED);
     ui_single_line_dot(sub, w - 18);
     lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    if (out_title) *out_title = top;
     if (out_sub) *out_sub = sub;
     return btn;
 }
 
-void ui_create_home(void)
+void ui_home_leave_before_clean(bool switching)
 {
-    voice_btn = NULL;
-    voice_label = NULL;
-    remote_btn = NULL;
-    remote_label = NULL;
-    remote_qr = NULL;
-    s_sram_bar = NULL;
-    s_psram_bar = NULL;
-    remote_qr_address[0] = 0;
+    (void)switching;
+    if (s_home_timer) {
+        lv_timer_delete(s_home_timer);
+        s_home_timer = NULL;
+    }
+    memset(s_home_labels, 0, sizeof(s_home_labels));
+    s_voice_btn = s_voice_title = s_voice_label = NULL;
+    s_remote_btn = s_remote_title = s_remote_label = NULL;
+    s_remote_card = s_remote_addr_label = s_remote_pin_label = NULL;
+    s_remote_qr = NULL;
+    s_sram_bar = s_psram_bar = NULL;
+    s_remote_qr_address[0] = 0;
+}
 
+void ui_home_enter(void)
+{
     ui_page_header("CONTROL DECK");
 
     const int content_w = ui_screen_w - 2 * UI_MARGIN;
@@ -230,10 +251,10 @@ void ui_create_home(void)
         lv_obj_t *k = ui_label(row, keys[i], 12, UI_TEXT_MUTED);
         lv_obj_align(k, LV_ALIGN_LEFT_MID, 0, 0);
 
-        ui_home_labels[i] = ui_label(row, "...", 12, UI_TEXT);
-        ui_single_line_dot(ui_home_labels[i], inner_w - 72);
-        lv_obj_set_style_text_align(ui_home_labels[i], LV_TEXT_ALIGN_RIGHT, 0);
-        lv_obj_align(ui_home_labels[i], LV_ALIGN_RIGHT_MID, 0, 0);
+        s_home_labels[i] = ui_label(row, "...", 12, UI_TEXT);
+        ui_single_line_dot(s_home_labels[i], inner_w - 72);
+        lv_obj_set_style_text_align(s_home_labels[i], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(s_home_labels[i], LV_ALIGN_RIGHT_MID, 0, 0);
     }
 
     lv_obj_t *mem_row = lv_obj_create(stat_card);
@@ -265,29 +286,48 @@ void ui_create_home(void)
     const int tile_w = (content_w - 6) / 2;
     const int tile_h = 46;
 
+    lv_obj_t *rot_title = NULL;
     lv_obj_t *rot_sub = NULL;
     lv_obj_t *rot_btn = make_bento_tile(grid, tile_w, tile_h, "ROTATE",
-                                        sensor ? (ui_auto_rotate ? "AUTO ON" : "LOCKED") : "OFFLINE", &rot_sub);
-    style_bento_toggle(rot_btn, lv_obj_get_child(rot_btn, 0), rot_sub, sensor && ui_auto_rotate,
+                                        sensor ? (ui_auto_rotate ? "AUTO ON" : "LOCKED") : "OFFLINE",
+                                        &rot_title, &rot_sub);
+    style_bento_toggle(rot_btn, rot_title, rot_sub, sensor && ui_auto_rotate,
                        UI_ACCENT, UI_INK, !sensor);
     lv_obj_add_event_cb(rot_btn, rotate_tile_event, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *acc_sub = NULL;
     lv_obj_t *acc_btn = make_bento_tile(grid, tile_w, tile_h, "PALETTE",
-                                        ui_accent_cyan ? "PORCELAIN" : "SOLAR VOID", &acc_sub);
+                                        ui_accent_cyan ? "PORCELAIN" : "SOLAR VOID", NULL, NULL);
     lv_obj_add_event_cb(acc_btn, accent_event, LV_EVENT_CLICKED, NULL);
 
-    voice_btn = make_bento_tile(grid, tile_w, tile_h, "VOICE", "Mic off", &voice_label);
-    lv_obj_add_event_cb(voice_btn, voice_event, LV_EVENT_CLICKED, NULL);
+    s_voice_btn = make_bento_tile(grid, tile_w, tile_h, "VOICE", "Mic off",
+                                  &s_voice_title, &s_voice_label);
+    lv_obj_add_event_cb(s_voice_btn, voice_event, LV_EVENT_CLICKED, NULL);
 
-    remote_btn = make_bento_tile(grid, tile_w, tile_h, "HTTP :8080", "Remote off", &remote_label);
-    lv_obj_add_event_cb(remote_btn, remote_event, LV_EVENT_CLICKED, NULL);
+    s_remote_btn = make_bento_tile(grid, tile_w, tile_h, "HTTP :8080", "Remote off",
+                                   &s_remote_title, &s_remote_label);
+    lv_obj_add_event_cb(s_remote_btn, remote_event, LV_EVENT_CLICKED, NULL);
 
-    /* 3. Phone QR & Wi-Fi Link */
-    lv_obj_t *scan = ui_button(body, remote_scan_mode ? "Address mode" : "Scan QR", content_w, 30);
+    /* 3. Full-width Phone Remote URL & Pairing PIN Card (visible while HTTP server is up) */
+    s_remote_card = ui_card(body, content_w, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(s_remote_card, 8, 0);
+    lv_obj_set_style_pad_ver(s_remote_card, 6, 0);
+    lv_obj_set_flex_flow(s_remote_card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(s_remote_card, 3, 0);
+    lv_obj_add_flag(s_remote_card, LV_OBJ_FLAG_HIDDEN);
+
+    s_remote_addr_label = ui_label(s_remote_card, "", 12, UI_TEXT);
+    lv_obj_set_width(s_remote_addr_label, inner_w);
+    lv_label_set_long_mode(s_remote_addr_label, LV_LABEL_LONG_WRAP);
+
+    s_remote_pin_label = ui_label(s_remote_card, "", 14, UI_ACCENT);
+    lv_obj_set_width(s_remote_pin_label, inner_w);
+    lv_label_set_long_mode(s_remote_pin_label, LV_LABEL_LONG_WRAP);
+
+    /* 4. Phone QR & Wi-Fi Link */
+    lv_obj_t *scan = ui_button(body, s_remote_scan_mode ? "Hide QR" : "Scan QR", content_w, 30);
     lv_obj_add_event_cb(scan, remote_scan_event, LV_EVENT_CLICKED, NULL);
 
-    if (remote_scan_mode) {
+    if (s_remote_scan_mode) {
         lv_obj_t *qr_panel = lv_obj_create(body);
         lv_obj_remove_style_all(qr_panel);
         lv_obj_set_size(qr_panel, 168, 168);
@@ -298,11 +338,11 @@ void ui_create_home(void)
         lv_obj_set_style_border_color(qr_panel, lv_color_hex(UI_ACCENT), 0);
         lv_obj_set_style_border_opa(qr_panel, LV_OPA_COVER, 0);
         lv_obj_clear_flag(qr_panel, LV_OBJ_FLAG_SCROLLABLE);
-        remote_qr = lv_qrcode_create(qr_panel);
-        lv_qrcode_set_size(remote_qr, 128);
-        lv_qrcode_set_dark_color(remote_qr, lv_color_black());
-        lv_qrcode_set_light_color(remote_qr, lv_color_white());
-        lv_obj_center(remote_qr);
+        s_remote_qr = lv_qrcode_create(qr_panel);
+        lv_qrcode_set_size(s_remote_qr, 128);
+        lv_qrcode_set_dark_color(s_remote_qr, lv_color_black());
+        lv_qrcode_set_light_color(s_remote_qr, lv_color_white());
+        lv_obj_center(s_remote_qr);
         lv_obj_add_flag(qr_panel, LV_OBJ_FLAG_HIDDEN);
     }
 
@@ -315,8 +355,8 @@ void ui_create_home(void)
     ui_entrance(device, 80);
 
     home_refresh(NULL);
-    if (remote_qr && !lv_obj_has_flag(lv_obj_get_parent(remote_qr), LV_OBJ_FLAG_HIDDEN))
-        lv_obj_scroll_to_view_recursive(lv_obj_get_parent(remote_qr), LV_ANIM_OFF);
-    ui_home_timer = lv_timer_create(home_refresh, 1000, NULL);
-    if (!ui_home_timer) ESP_LOGW(TAG, "home refresh timer not created");
+    if (s_remote_qr && !lv_obj_has_flag(lv_obj_get_parent(s_remote_qr), LV_OBJ_FLAG_HIDDEN))
+        lv_obj_scroll_to_view_recursive(lv_obj_get_parent(s_remote_qr), LV_ANIM_OFF);
+    s_home_timer = lv_timer_create(home_refresh, 1000, NULL);
+    if (!s_home_timer) ESP_LOGW(TAG, "home refresh timer not created");
 }

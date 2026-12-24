@@ -1,5 +1,6 @@
 /* Commands from LVGL; lifecycle, capture and SD work run on the media task. */
 #include "media.h"
+#include "media_internal.h"
 #include <string.h>
 
 #include "freertos/FreeRTOS.h"
@@ -9,10 +10,6 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static bool s_visible, s_capture;
 static media_camera_info_t s_info;
-
-void media_camera_control_init(void)
-{
-}
 
 void media_camera_visible(bool visible)
 {
@@ -43,9 +40,6 @@ void media_camera_info(media_camera_info_t *out)
     *out = s_info;
     UNLOCK();
 }
-
-/* The owning media task updates its catalog after a successful save. */
-void media_capture_catalog_changed(const char *path);
 
 void media_camera_control_poll(bool sd_ready)
 {

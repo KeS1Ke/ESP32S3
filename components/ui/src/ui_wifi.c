@@ -4,19 +4,7 @@
 #include "ui_priv.h"
 #include "wifi.h"
 
-
-/* status.ip is network byte order (esp_ip4_addr_t.addr): first octet in the
- * low byte. Same extraction as esp_netif's IP2STR, local so the sim builds. */
-#ifndef IP2STR
-#define IP2STR(ipaddr) ((int)((ipaddr) & 0xff)), ((int)(((ipaddr) >> 8) & 0xff)), \
-                       ((int)(((ipaddr) >> 16) & 0xff)), ((int)(((ipaddr) >> 24) & 0xff))
-#define UI_WIFI_IP_U32(ip) (ip)
-#else
-#define UI_WIFI_IP_U32(ip) (&(esp_ip4_addr_t){ .addr = (ip) })
-#endif
-
 #define WIFI_POLL_MS 250
-
 
 static lv_obj_t *s_switch, *s_status, *s_forget;
 static lv_timer_t *s_timer;
@@ -94,6 +82,7 @@ lv_obj_t *ui_wifi_status_icon_create(lv_obj_t *parent)
     lv_obj_set_size(box, 18, 14);
     lv_obj_clear_flag(box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     sb_icon_t *ic = lv_malloc(sizeof(*ic));
+    if (!ic) return box;
     memset(ic, 0, sizeof(*ic));
     ic->seq = UINT32_MAX;
     for (int i = 0; i < 3; i++) {
@@ -183,23 +172,26 @@ static void show_event(lv_event_t *e)
 
 static void style_wifi_row(lv_obj_t *row)
 {
-    lv_obj_set_style_radius(row, 8, 0);
-    lv_obj_set_style_bg_color(row, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    ui_panel_style(row, 8);
     lv_obj_set_style_bg_color(row, lv_color_hex(UI_ACCENT_SOFT), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_set_style_color_filter_opa(row, LV_OPA_TRANSP, LV_STATE_PRESSED);
     lv_obj_set_style_transform_width(row, 0, LV_STATE_PRESSED);
-    lv_obj_set_style_border_width(row, 1, 0);
-    lv_obj_set_style_border_color(row, lv_color_hex(UI_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(row, LV_OPA_COVER, 0);
-    lv_obj_set_style_outline_width(row, 0, 0);
     lv_obj_set_style_outline_pad(row, -1, 0);
     lv_obj_set_style_pad_hor(row, 8, 0);
     lv_obj_set_style_pad_ver(row, 7, 0);
     lv_obj_set_style_text_color(row, lv_color_hex(UI_TEXT), 0);
     lv_obj_set_style_text_color(row, lv_color_hex(UI_ON_ACCENT_SOFT), LV_STATE_PRESSED);
-    lv_obj_set_style_text_font(row, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_font(row, ui_font(12), 0);
+}
+
+static void highlight_row(int index, bool selected)
+{
+    if (index < 0 || index >= s_count || !s_rows[index]) return;
+    lv_obj_set_style_outline_width(s_rows[index], selected ? 2 : 0, 0);
+    if (selected) {
+        lv_obj_set_style_outline_color(s_rows[index], lv_color_hex(UI_ACCENT), 0);
+    }
 }
 
 static void choose(int index)
@@ -208,7 +200,9 @@ static void choose(int index)
     wifi_status_t st; wifi_get_status(&st);
     if (st.state == WIFI_ST_OFF) return;
     editor_close();
+    highlight_row(s_sel, false);
     s_sel = index;
+    highlight_row(s_sel, true);
     s_selected = s_aps[index];
     const int margin = UI_MARGIN;
     const int content_w = ui_screen_w - 2 * margin;
@@ -228,13 +222,8 @@ static void choose(int index)
     s_password = lv_textarea_create(s_editor);
     lv_obj_set_size(s_password, content_w - 46, 36);
     lv_obj_set_pos(s_password, margin, 22);
-    lv_obj_set_style_radius(s_password, 10, 0);
-    lv_obj_set_style_bg_color(s_password, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(s_password, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_password, 1, 0);
+    ui_panel_style(s_password, UI_CARD_RADIUS);
     lv_obj_set_style_border_color(s_password, lv_color_hex(UI_ACCENT), 0);
-    lv_obj_set_style_border_opa(s_password, LV_OPA_COVER, 0);
-    lv_obj_set_style_outline_width(s_password, 0, 0);
     lv_obj_set_style_text_color(s_password, lv_color_hex(UI_TEXT), 0);
     lv_obj_set_style_pad_hor(s_password, 10, 0);
     lv_obj_set_style_pad_ver(s_password, 8, 0);
@@ -294,14 +283,14 @@ static void list_refresh(void)
     for (int i = 0; i < s_count; ++i) {
         char label[80];
         /* 32 is the 802.11 SSID limit, so bounding it keeps every real name whole while
-           telling the compiler the row cannot overflow: an unbounded "%s" here is a
-           -Werror=format-truncation failure once -O2 sizes the source buffer. */
+           telling the compiler the row cannot overflow under -Werror=format-truncation. */
         snprintf(label, sizeof(label), "%.*s  %s  %d dBm", 32, s_aps[i].ssid,
                  s_aps[i].secure ? "WPA" : "Open", s_aps[i].rssi);
         s_rows[i] = lv_list_add_button(s_list, NULL, label);
         style_wifi_row(s_rows[i]);
         lv_obj_add_event_cb(s_rows[i], row_event, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
+    if (s_count > 0) highlight_row(s_sel, true);
     ui_set_text(s_hint, s_count ? "Tap a network to connect." : "No networks found. Tap Scan to retry.");
 }
 
@@ -338,9 +327,14 @@ static void page_tick(lv_timer_t *timer)
     if (ui_page != PAGE_WIFI || !s_status) return;
     wifi_status_t st; wifi_get_status(&st);
     char text[100];
-    if (st.state == WIFI_ST_CONNECTED)
-        snprintf(text, sizeof(text), "%s  %d.%d.%d.%d", st.ssid, IP2STR(UI_WIFI_IP_U32(st.ip)));
-    else snprintf(text, sizeof(text), "%s", state_text(&st));
+    if (st.state == WIFI_ST_CONNECTED) {
+        /* status.ip is network byte order (esp_ip4_addr_t.addr): first octet in low byte. */
+        snprintf(text, sizeof(text), "%s  %u.%u.%u.%u", st.ssid,
+                 (unsigned)(st.ip & 0xffU), (unsigned)((st.ip >> 8) & 0xffU),
+                 (unsigned)((st.ip >> 16) & 0xffU), (unsigned)((st.ip >> 24) & 0xffU));
+    } else {
+        snprintf(text, sizeof(text), "%s", state_text(&st));
+    }
     ui_set_text(s_status, text);
     if (st.state == WIFI_ST_OFF) lv_obj_remove_state(s_switch, LV_STATE_CHECKED);
     else lv_obj_add_state(s_switch, LV_STATE_CHECKED);
@@ -375,26 +369,25 @@ static void page_tick(lv_timer_t *timer)
     if (s_auto_scan && st.state != WIFI_ST_OFF) { s_auto_scan = false; scan_start(); }
 }
 
-static void page_delete(lv_event_t *e)
+void ui_wifi_leave_before_clean(bool switching)
 {
-    (void)e;
-    if (s_timer) lv_timer_delete(s_timer);
-    s_timer = NULL;
-    /* The anchor is created first, before the editor and its textarea. */
+    (void)switching;
+    if (s_timer) {
+        lv_timer_delete(s_timer);
+        s_timer = NULL;
+    }
+    /* Wipe any typed password before lv_obj_clean() frees the textarea. */
     if (s_password) lv_textarea_set_text(s_password, "");
     s_editor = s_password = s_keyboard = s_editor_title = NULL;
     s_switch = s_status = s_forget = s_scan = s_hint = s_list = NULL;
+    memset(s_rows, 0, sizeof(s_rows));
     memset(&s_selected, 0, sizeof(s_selected));
     s_count = 0;
 }
 
-void ui_create_wifi(void)
+void ui_wifi_enter(void)
 {
     ui_page_header("RADIO LINK");
-    lv_obj_t *holder = lv_obj_create(ui_root);
-    lv_obj_remove_style_all(holder);
-    lv_obj_set_size(holder, 0, 0);
-    lv_obj_add_event_cb(holder, page_delete, LV_EVENT_DELETE, NULL);
 
     const int margin = UI_MARGIN;
     const int content_w = ui_screen_w - 2 * margin;
@@ -423,14 +416,7 @@ void ui_create_wifi(void)
     s_list = lv_list_create(ui_root);
     lv_obj_set_pos(s_list, margin, list_top);
     lv_obj_set_size(s_list, content_w, ui_screen_h - list_top - 26);
-    lv_obj_set_style_radius(s_list, UI_CARD_RADIUS, 0);
-    lv_obj_set_style_bg_color(s_list, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(s_list, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(s_list, 1, 0);
-    lv_obj_set_style_border_color(s_list, lv_color_hex(UI_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(s_list, LV_OPA_COVER, 0);
-    lv_obj_set_style_shadow_width(s_list, 0, 0);
-    lv_obj_set_style_outline_width(s_list, 0, 0);
+    ui_panel_style(s_list, UI_CARD_RADIUS);
     lv_obj_set_style_pad_all(s_list, 4, 0);
     lv_obj_set_style_pad_row(s_list, 3, 0);
     lv_obj_set_scrollbar_mode(s_list, LV_SCROLLBAR_MODE_AUTO);
@@ -450,10 +436,9 @@ void ui_create_wifi(void)
 static void move_selection(int delta)
 {
     if (s_editor || !s_count || s_scan_pending) return;
-    lv_obj_set_style_outline_width(s_rows[s_sel], 0, 0);
+    highlight_row(s_sel, false);
     s_sel = (s_sel + s_count + delta) % s_count;
-    lv_obj_set_style_outline_width(s_rows[s_sel], 2, 0);
-    lv_obj_set_style_outline_color(s_rows[s_sel], lv_color_hex(UI_ACCENT), 0);
+    highlight_row(s_sel, true);
     lv_obj_scroll_to_view(s_rows[s_sel], LV_ANIM_OFF);
 }
 void ui_wifi_key_next(void) { move_selection(1); }

@@ -1,11 +1,6 @@
 #pragma once
+#include "media.h"
 #include "media_command_queue.h"
-
-typedef enum {
-    MEDIA_PLAYER_STOPPED,
-    MEDIA_PLAYER_PLAYING,
-    MEDIA_PLAYER_PAUSED,
-} media_player_state_t;
 
 typedef enum {
     MEDIA_AUDIO_KEEP,

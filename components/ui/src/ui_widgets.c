@@ -92,18 +92,23 @@ lv_obj_t *ui_button_primary(lv_obj_t *parent, const char *text, int width, int h
     return button;
 }
 
+void ui_panel_style(lv_obj_t *obj, int32_t radius)
+{
+    lv_obj_set_style_radius(obj, radius, 0);
+    lv_obj_set_style_bg_color(obj, lv_color_hex(UI_PANEL), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(obj, 1, 0);
+    lv_obj_set_style_border_color(obj, lv_color_hex(UI_HAIRLINE), 0);
+    lv_obj_set_style_border_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_outline_width(obj, 0, 0);
+    lv_obj_set_style_shadow_width(obj, 0, 0);
+}
+
 lv_obj_t *ui_card(lv_obj_t *parent, int width, int height)
 {
     lv_obj_t *card = lv_obj_create(parent);
     lv_obj_set_size(card, width, height);
-    lv_obj_set_style_radius(card, UI_CARD_RADIUS, 0);
-    lv_obj_set_style_bg_color(card, lv_color_hex(UI_PANEL), 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(card, 1, 0);
-    lv_obj_set_style_border_color(card, lv_color_hex(UI_HAIRLINE), 0);
-    lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
-    lv_obj_set_style_outline_width(card, 0, 0);
-    lv_obj_set_style_shadow_width(card, 0, 0);
+    ui_panel_style(card, UI_CARD_RADIUS);
     lv_obj_set_style_pad_all(card, 10, 0);
     lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     return card;
@@ -139,26 +144,6 @@ void ui_pill_overlay(lv_obj_t *obj, lv_opa_t bg_opa, int32_t radius, int32_t pad
     lv_obj_set_style_pad_hor(obj, pad_hor, 0);
     lv_obj_set_style_pad_ver(obj, pad_ver, 0);
     lv_obj_set_style_radius(obj, radius, 0);
-}
-
-void ui_google_dots(lv_obj_t *parent, int dot_size, int step, lv_align_t align, int x_ofs, int y_ofs)
-{
-    static const uint32_t google_dots[4] = {
-        UI_GOOGLE_BLUE,
-        UI_GOOGLE_RED,
-        UI_GOOGLE_YELLOW,
-        UI_GOOGLE_GREEN,
-    };
-    for (int i = 0; i < 4; ++i) {
-        lv_obj_t *dot = lv_obj_create(parent);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot, dot_size, dot_size);
-        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(google_dots[i]), 0);
-        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
-        lv_obj_clear_flag(dot, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_align(dot, align, x_ofs + i * step, y_ofs);
-    }
 }
 
 lv_obj_t *ui_pill_bar(lv_obj_t *parent, int width, int height)
@@ -274,7 +259,7 @@ void ui_bind_rgb565a8(lv_image_dsc_t *desc, const uint8_t *blob, int width, int 
     desc->data = blob;
 }
 
-/* Shared by Setting and Modules so the two switch lists cannot drift apart. */
+/* Themed toggle switch used by the Wi-Fi enable control. */
 void ui_switch_style(lv_obj_t *sw)
 {
     lv_obj_set_style_radius(sw, LV_RADIUS_CIRCLE, LV_PART_MAIN);

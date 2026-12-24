@@ -1,10 +1,8 @@
 #include "camera.h"
 #include "camera_internal.h"
 
-#include <atomic>
 #include <bit>
 #include <cstring>
-#include <expected>
 #include <memory>
 
 #include "esp_camera.h"
@@ -77,24 +75,11 @@ static uint32_t s_seq;
 static SemaphoreHandle_t s_worker_done;
 /* Only the media task owns the lifecycle and consumes the worker's completion. */
 static bool s_worker_started;
-static std::atomic<bool> s_stop;
-static std::atomic<bool> s_worker_running{false};
+/* Protected by s_lock alongside s_state / s_ready / s_held. */
+static bool s_stop;
+static bool s_worker_running;
 
 namespace {
-struct Retry {
-    int failures;
-    int delay_ms;
-    bool show_error;
-};
-
-[[nodiscard]] constexpr Retry retry_after_failure(int failures)
-{
-    constexpr int threshold = 10;
-    if (failures < threshold) ++failures;
-    const bool show_error = failures >= threshold;
-    return {failures, show_error ? 100 : 20, show_error};
-}
-
 /* A borrowed slot is never overwritten. Unpublish the latest frame only when
    the other slot is borrowed, so grab cannot see a frame while it is written. */
 [[nodiscard]] constexpr int begin_write(int held, int &ready)
@@ -152,7 +137,13 @@ static void set_state(camera_state_t st)
 static void set_worker_state(camera_state_t st)
 {
     SlotLock lock;
-    if (!s_stop.load(std::memory_order_relaxed)) s_state = st;
+    if (!s_stop) s_state = st;
+}
+
+static bool should_stop(void)
+{
+    SlotLock lock;
+    return s_stop;
 }
 
 static camera_state_t get_state(void)
@@ -222,20 +213,20 @@ static esp_err_t sensor_init(void)
     return esp_camera_init(&cfg);
 }
 
-[[nodiscard]] static std::expected<sensor_t *, esp_err_t> configure_sensor()
+[[nodiscard]] static sensor_t *configure_sensor()
 {
     sensor_t *sensor = esp_camera_sensor_get();
     if (!sensor || !sensor->set_pixformat || !sensor->get_reg ||
         sensor->set_pixformat(sensor, PIXFORMAT_RGB565) != 0) {
         ESP_LOGE(TAG, "GC0308 RGB565 setup failed");
-        return std::unexpected(ESP_FAIL);
+        return nullptr;
     }
     /* set_pixformat leaves page 0 selected. Nibble 6 is RGB565; nibble 2 is
        YCbCr, which this preview would draw as pink and green blocks. */
     int fmt = sensor->get_reg(sensor, 0x24, 0x0f);
     if (fmt != 6) {
         ESP_LOGE(TAG, "GC0308 reg 0x24 format nibble %d, want 6 (RGB565)", fmt);
-        return std::unexpected(ESP_FAIL);
+        return nullptr;
     }
     return sensor;
 }
@@ -244,10 +235,11 @@ static esp_err_t sensor_init(void)
    Saturate the counter and keep polling slowly in ERROR so a good frame recovers. */
 static void frame_failed(int *bad)
 {
-    const auto retry = retry_after_failure(*bad);
-    *bad = retry.failures;
-    if (retry.show_error) set_worker_state(CAMERA_STATE_ERROR);
-    TickType_t delay = pdMS_TO_TICKS(retry.delay_ms);
+    constexpr int threshold = 10;
+    if (*bad < threshold) ++(*bad);
+    const bool show_error = *bad >= threshold;
+    if (show_error) set_worker_state(CAMERA_STATE_ERROR);
+    TickType_t delay = pdMS_TO_TICKS(show_error ? 100 : 20);
     vTaskDelay(delay ? delay : 1);
 }
 
@@ -263,15 +255,15 @@ static void capture_frames()
     }
 
     CameraSession session;
-    const auto sensor = configure_sensor();
+    sensor_t *sensor = configure_sensor();
     if (!sensor) {
         set_worker_state(CAMERA_STATE_ERROR);
         return;
     }
-    ESP_LOGI(TAG, "sensor PID=0x%04x on SCCB 0x%02x", (*sensor)->id.PID, (*sensor)->slv_addr);
+    ESP_LOGI(TAG, "sensor PID=0x%04x on SCCB 0x%02x", sensor->id.PID, sensor->slv_addr);
 
     int bad = 0;
-    while (!s_stop.load(std::memory_order_relaxed)) {
+    while (!should_stop()) {
         std::unique_ptr<camera_fb_t, decltype(&esp_camera_fb_return)> fb{
             esp_camera_fb_get(), esp_camera_fb_return};
         if (!fb) {
@@ -291,7 +283,7 @@ static void capture_frames()
         int dst;
         {
             SlotLock lock;
-            if (s_stop.load(std::memory_order_relaxed)) break;
+            if (s_stop) break;
             dst = begin_write(s_held, s_ready);
         }
 
@@ -299,7 +291,7 @@ static void capture_frames()
         fb.reset();
 
         SlotLock lock;
-        if (s_stop.load(std::memory_order_relaxed)) break;
+        if (s_stop) break;
         s_slot[dst].seq = ++s_seq;
         s_ready = dst;
         if (s_state == CAMERA_STATE_OPENING || s_state == CAMERA_STATE_ERROR) {
@@ -310,9 +302,15 @@ static void capture_frames()
 
 static void worker_task(void *)
 {
-    s_worker_running.store(true, std::memory_order_release);
+    {
+        SlotLock lock;
+        s_worker_running = true;
+    }
     capture_frames();
-    s_worker_running.store(false, std::memory_order_release);
+    {
+        SlotLock lock;
+        s_worker_running = false;
+    }
     xSemaphoreGive(s_worker_done);
     vTaskDelete(nullptr);
 }
@@ -338,7 +336,7 @@ esp_err_t camera_open(void)
         s_ready = -1;
         s_held = -1;
         s_seq = 0;
-        s_stop.store(false, std::memory_order_relaxed);
+        s_stop = false;
         s_state = CAMERA_STATE_OPENING;
     }
 
@@ -360,7 +358,7 @@ void camera_close(void)
     }
     {
         SlotLock lock;
-        s_stop.store(true, std::memory_order_release);
+        s_stop = true;
     }
     if (s_worker_started) {
         if (xSemaphoreTake(s_worker_done, pdMS_TO_TICKS(CAMERA_CLOSE_WAIT_MS)) != pdTRUE) {
@@ -409,7 +407,7 @@ bool camera_grab(camera_frame_t *out, uint32_t last_seq)
     }
     SlotLock lock;
     const int idx = s_ready;
-    if (s_stop.load(std::memory_order_relaxed) || s_state != CAMERA_STATE_STREAMING ||
+    if (s_stop || s_state != CAMERA_STATE_STREAMING ||
         s_held >= 0 || idx < 0 || s_slot[idx].seq <= last_seq) return false;
     s_held = idx;
     out->pixels = s_slot[idx].pixels;
@@ -433,10 +431,9 @@ void camera_release(const camera_frame_t *frame)
 
 static bool capture_unrecoverable(void)
 {
-    if (s_stop.load(std::memory_order_acquire)) return true;
-    const auto state = get_state();
-    return state == CAMERA_STATE_CLOSED || state == CAMERA_STATE_NO_DEVICE ||
-           (state == CAMERA_STATE_ERROR && !s_worker_running.load(std::memory_order_acquire));
+    SlotLock lock;
+    return s_stop || s_state == CAMERA_STATE_CLOSED || s_state == CAMERA_STATE_NO_DEVICE ||
+           (s_state == CAMERA_STATE_ERROR && !s_worker_running);
 }
 
 /* No native JPEG on this path: the still is the newest preview frame, RGB565 LE
