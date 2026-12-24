@@ -132,6 +132,10 @@ esp_err_t nvs_commit(nvs_handle_t handle)
 int main()
 {
     settings_t defaults{true, false, SETTINGS_MODULES_ALL};
+    const settings_t first{true, false, SETTINGS_MODULE_CAMERA};
+    const settings_t last{false, true, SETTINGS_MODULE_AUDIO | (1u << 31)};
+    assert(settings_store_request_save(&first) == ESP_ERR_INVALID_STATE);
+    assert(settings_store_save_now(&first) == ESP_ERR_INVALID_STATE);
     fail_mutex_at = 2;
     assert(settings_store_load(&defaults) == ESP_ERR_NO_MEM && mutex_count == 0);
     fail_mutex_at = 0;
@@ -139,11 +143,9 @@ int main()
     assert(defaults.auto_rotate && !defaults.accent_cyan && defaults.modules == SETTINGS_MODULES_ALL);
     assert(init_calls == 3 && erases == 1 && closes == 0 && mutex_count == 2);
     assert(settings_store_load(nullptr) == ESP_ERR_INVALID_ARG);
-    assert(settings_store_save(nullptr) == ESP_ERR_INVALID_ARG);
     assert(settings_store_request_save(nullptr) == ESP_ERR_INVALID_ARG);
+    assert(settings_store_save_now(nullptr) == ESP_ERR_INVALID_ARG);
 
-    const settings_t first{true, false, SETTINGS_MODULE_CAMERA};
-    const settings_t last{false, true, SETTINGS_MODULE_AUDIO | (1u << 31)};
     task_create_ok = false;
     assert(settings_store_request_save(&first) == ESP_ERR_NO_MEM && !worker);
     task_create_ok = true;

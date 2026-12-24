@@ -38,8 +38,7 @@ typedef struct {
 esp_err_t settings_store_init(void);
 /* Fills *out; keys never written keep the caller's defaults. */
 esp_err_t settings_store_load(settings_t *out);
-esp_err_t settings_store_save(const settings_t *in);
-/* Non-blocking latest-value command for UI callers. */
+/* Non-blocking latest-value command for UI callers (requires settings_store_init). */
 esp_err_t settings_store_request_save(const settings_t *in);
 /* Blocking final save for callers that restart right after: supersedes a save
  * still queued by the worker and waits for its in-flight write, so the

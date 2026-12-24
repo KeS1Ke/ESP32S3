@@ -9,5 +9,4 @@ if __name__ == "__main__":
         run(Path(directory), "settings", [
             ROOT / "tests/test_settings_store.cpp",
             component / "src/settings_store.c",
-            component / "src/settings_control.c",
         ], ["tests/host_stubs", component / "include"])
