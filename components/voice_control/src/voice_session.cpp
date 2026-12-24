@@ -11,11 +11,11 @@
 
 extern "C" {
 #include "audio_input.h"
+}
 #include "resource_guard.h"
 #include "voice_model.h"
 #include "voice_pcm.h"
 #include "voice_policy.h"
-}
 
 #include <expected>
 #include <memory>
@@ -55,6 +55,9 @@ private:
     bool mapped_{};
 };
 
+/* Guards only the startup allocation peak (model load + buffers + ADC start).
+   Released explicitly once audio_input_start() succeeds so long listening
+   sessions do not block other features from passing resource_guard_begin(). */
 class StartupAdmission {
 public:
     StartupAdmission() = default;
@@ -109,10 +112,9 @@ public:
         esp_err_t err = esp_mn_commands_alloc(iface_, model_);
         if (err != ESP_OK) return err;
         commands_ = true;
-        // MultiNet6 Chinese vocabulary uses space-separated pinyin, no tones.
-        const char *const phrases[] = {"bo fang", "zan ting", "xia yi shou", "shang yi shou"};
-        for (int i = 0; i < 4; ++i) {
-            err = esp_mn_commands_add(i + 1, phrases[i]);
+        for (size_t i = 0; i < k_voice_command_count; ++i) {
+            err = esp_mn_commands_add(static_cast<int>(k_voice_commands[i].id),
+                                      k_voice_commands[i].phrase);
             if (err != ESP_OK) return err;
         }
         if (esp_mn_commands_update() != nullptr) return ESP_FAIL;

@@ -2,6 +2,10 @@
 #include <stdbool.h>
 #include "esp_err.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum {
     VOICE_OFF, VOICE_STARTING, VOICE_LISTENING, VOICE_STOPPING, VOICE_ERROR
 } voice_state_t;
@@ -19,3 +23,7 @@ esp_err_t voice_control_init(void);
 esp_err_t voice_control_enable(bool enabled);
 void voice_control_status(voice_status_t *out);
 const char *voice_control_state_text(voice_state_t state);
+
+#ifdef __cplusplus
+}
+#endif

@@ -99,6 +99,7 @@ esp_err_t voice_session_run(uint32_t session, const voice_session_hooks_t *hooks
         for (int id = 1; id <= 4; ++id) {
             assert(hooks->dispatch(session, id) && last_action == (media_audio_action_t)(id - 1));
         }
+        assert(!hooks->dispatch(session, 0) && !hooks->dispatch(session, 5) && accepted == 4);
         queue_ok = false;
         assert(!hooks->dispatch(session, 1) && accepted == 4);
         voice_status_t snapshot;

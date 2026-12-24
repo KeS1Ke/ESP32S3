@@ -1,4 +1,5 @@
 #include "voice_control.h"
+#include "voice_policy.h"
 #include "voice_session.h"
 #include "resource_guard.h"
 #include "audio_input.h"
@@ -31,16 +32,27 @@ static void publish(uint32_t session, voice_state_t state, esp_err_t error)
     xSemaphoreGive(lock);
 }
 
+static bool command_to_audio_action(int id, media_audio_action_t *action)
+{
+    switch ((voice_command_id_t)id) {
+    case VOICE_CMD_PLAY: *action = MEDIA_AUDIO_PLAY; return true;
+    case VOICE_CMD_PAUSE: *action = MEDIA_AUDIO_PAUSE; return true;
+    case VOICE_CMD_NEXT: *action = MEDIA_AUDIO_NEXT; return true;
+    case VOICE_CMD_PREV: *action = MEDIA_AUDIO_PREV; return true;
+    case VOICE_CMD_NONE:
+    default: return false;
+    }
+}
+
 static bool dispatch(uint32_t session, int id)
 {
-    static const media_audio_action_t actions[] = {
-        MEDIA_AUDIO_PLAY, MEDIA_AUDIO_PAUSE, MEDIA_AUDIO_NEXT, MEDIA_AUDIO_PREV
-    };
+    media_audio_action_t action;
+    if (!command_to_audio_action(id, &action)) return false;
     /* Linearize off and submission: once disable returns, no new command from
        this session can enter the FIFO. Already accepted media commands finish. */
     xSemaphoreTake(lock, portMAX_DELAY);
     bool accepted = status.enabled && generation == session &&
-                    media_audio_control(actions[id - 1]);
+                    media_audio_control(action);
     if (accepted) status.last_command = id;
     xSemaphoreGive(lock);
     return accepted;
