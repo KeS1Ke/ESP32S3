@@ -33,7 +33,8 @@ static char s_pass[WIFI_PASS_MAX + 1];
 static bool s_save_on_ip;
 static bool s_have_target;     /* s_ssid/s_pass valid, auto-(re)connect wanted */
 static bool s_ever_up;         /* target has reached GOT_IP at least once */
-static bool s_ignore_disc;     /* swallow the DISCONNECTED caused by our own switch */
+static bool s_assoc_active;    /* driver currently associating or associated */
+static bool s_ignore_disc;     /* swallow the DISCONNECTED caused by our own disconnect */
 static int  s_retry;
 static esp_timer_handle_t s_retry_tmr, s_rssi_tmr;
 static esp_netif_t *s_netif;
@@ -77,11 +78,46 @@ static esp_err_t do_connect_locked(void)
     wifi_secure_zero(&cfg, sizeof(cfg));
     if (err == ESP_OK) err = esp_wifi_connect();
     if (err == ESP_OK) {
+        s_assoc_active = true;
         st_set(WIFI_ST_CONNECTING, s_ssid, 0, 0);
         ESP_LOGI(TAG, "connecting to \"%s\" (%s, try %d)", s_ssid,
                  s_pass[0] ? "pass=***" : "open", s_retry + 1);
     } else {
         ESP_LOGW(TAG, "connect: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
+static esp_err_t disconnect_if_active_locked(void)
+{
+    if (!s_assoc_active) return ESP_OK;
+    esp_err_t err = esp_wifi_disconnect();
+    if (err == ESP_OK) {
+        s_assoc_active = false;
+        s_ignore_disc = true;
+    }
+    return err;
+}
+
+static esp_err_t set_enabled_locked(bool on, bool persist)
+{
+    const bool previous = s_enabled;
+    s_enabled = on;
+    esp_err_t err = ESP_OK;
+    if (on && !s_started) {
+        err = esp_wifi_start();                 /* STA_START event connects */
+    } else if (!on && s_started) {
+        err = esp_wifi_stop();
+        if (err == ESP_OK) {
+            esp_timer_stop(s_retry_tmr);
+            esp_timer_stop(s_rssi_tmr);
+        }
+    }
+    if (err != ESP_OK) {
+        s_enabled = previous;
+    } else if (persist && previous != on) {
+        esp_err_t saved = wifi_store_save_enabled(on);
+        if (saved != ESP_OK) ESP_LOGW(TAG, "save radio setting failed: %s", esp_err_to_name(saved));
     }
     return err;
 }
@@ -104,11 +140,29 @@ static uint64_t backoff_us(int n)
     return ms * 1000ULL;
 }
 
+static bool can_retry_locked(void)
+{
+    taskENTER_CRITICAL(&s_mux);
+    bool scanning = s_scan_busy;
+    taskEXIT_CRITICAL(&s_mux);
+    return s_enabled && s_started && s_have_target && !s_assoc_active && !scanning;
+}
+
+static void resume_retry_after_scan_locked(void)
+{
+    if (!can_retry_locked()) return;
+    esp_timer_stop(s_retry_tmr);
+    esp_timer_start_once(s_retry_tmr, backoff_us(s_retry));
+}
+
 static void retry_cb(void *arg)
 {
     (void)arg;
     lock();
-    if (s_enabled && s_started && s_have_target) do_connect_locked();
+    if (can_retry_locked()) {
+        s_ignore_disc = false;
+        do_connect_locked();
+    }
     unlock();
 }
 
@@ -156,16 +210,26 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
         wifi_scan_on_done();
+        lock();
+        resume_retry_after_scan_locked();
+        unlock();
         return;
     }
     lock();
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         s_started = true;
+        s_assoc_active = false;
+        s_ignore_disc = false;
         st_set(WIFI_ST_IDLE, "", 0, 0);
         if (s_have_target) { s_retry = 0; do_connect_locked(); }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
         s_started = false;
-        wifi_priv_scan_finished(ESP_ERR_INVALID_STATE);
+        s_assoc_active = false;
+        s_ignore_disc = false;
+        taskENTER_CRITICAL(&s_mux);
+        bool was_scanning = s_scan_busy;
+        taskEXIT_CRITICAL(&s_mux);
+        if (was_scanning) wifi_priv_scan_finished(ESP_ERR_INVALID_STATE);
         st_set(WIFI_ST_OFF, "", 0, 0);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
@@ -173,22 +237,25 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_timer_stop(s_rssi_tmr);
         if (s_ignore_disc) {
             s_ignore_disc = false;
-        } else if (!s_enabled || !s_started || !s_have_target) {
-            st_set(s_started ? WIFI_ST_IDLE : WIFI_ST_OFF, "", 0, 0);
-        } else if (!s_ever_up && (is_auth_reason(reason) ||
-                                  s_retry + 1 >= CONFIG_WIFI_CONNECT_RETRIES)) {
-            /* New credentials that never worked: give up, let UI ask again. */
-            ESP_LOGW(TAG, "\"%s\" failed (reason %u)", s_ssid, reason);
-            s_have_target = false;            /* keep NVS; next boot retries */
-            wifi_secure_zero(s_pass, sizeof(s_pass));
-            st_set(WIFI_ST_FAILED, s_ssid, 0, 0);
         } else {
-            uint64_t us = backoff_us(s_retry++);
-            ESP_LOGI(TAG, "disconnected (reason %u), retry in %u ms", reason,
-                     (unsigned)(us / 1000));
-            st_set(WIFI_ST_CONNECTING, s_ssid, 0, 0);
-            esp_timer_stop(s_retry_tmr);
-            esp_timer_start_once(s_retry_tmr, us);
+            s_assoc_active = false;
+            if (!s_enabled || !s_started || !s_have_target) {
+                st_set(s_started ? WIFI_ST_IDLE : WIFI_ST_OFF, "", 0, 0);
+            } else if (!s_ever_up && (is_auth_reason(reason) ||
+                                      s_retry + 1 >= CONFIG_WIFI_CONNECT_RETRIES)) {
+                /* New credentials that never worked: give up, let UI ask again. */
+                ESP_LOGW(TAG, "\"%s\" failed (reason %u)", s_ssid, reason);
+                s_have_target = false;            /* keep NVS; next boot retries */
+                wifi_secure_zero(s_pass, sizeof(s_pass));
+                st_set(WIFI_ST_FAILED, s_ssid, 0, 0);
+            } else {
+                uint64_t us = backoff_us(s_retry++);
+                ESP_LOGI(TAG, "disconnected (reason %u), retry in %u ms", reason,
+                         (unsigned)(us / 1000));
+                st_set(WIFI_ST_CONNECTING, s_ssid, 0, 0);
+                esp_timer_stop(s_retry_tmr);
+                esp_timer_start_once(s_retry_tmr, us);
+            }
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
@@ -268,10 +335,11 @@ esp_err_t wifi_init(void)
         s_ever_up = true;                       /* saved creds: retry forever, never FAILED */
         ESP_LOGI(TAG, "saved network \"%s\"", s_ssid);
     }
-    s_enabled = wifi_store_load_enabled();
-    bool en = s_enabled;
+    bool en = wifi_store_load_enabled();
+    s_enabled = false;
+    err = en ? set_enabled_locked(true, false) : ESP_OK;
     unlock();
-    return en ? wifi_set_enabled(true) : ESP_OK;
+    return err;
 
 fail:
     if (s_rssi_tmr) { esp_timer_delete(s_rssi_tmr); s_rssi_tmr = NULL; }
@@ -289,24 +357,7 @@ esp_err_t wifi_set_enabled(bool on)
 {
     if (!s_inited) return ESP_ERR_INVALID_STATE;
     lock();
-    const bool previous = s_enabled;
-    s_enabled = on;
-    esp_err_t err = ESP_OK;
-    if (on && !s_started) {
-        err = esp_wifi_start();                 /* STA_START event connects */
-    } else if (!on && s_started) {
-        err = esp_wifi_stop();
-        if (err == ESP_OK) {
-            esp_timer_stop(s_retry_tmr);
-            esp_timer_stop(s_rssi_tmr);
-        }
-    }
-    if (err != ESP_OK) {
-        s_enabled = previous;
-    } else if (previous != on) {
-        esp_err_t saved = wifi_store_save_enabled(on);
-        if (saved != ESP_OK) ESP_LOGW(TAG, "save radio setting failed: %s", esp_err_to_name(saved));
-    }
+    esp_err_t err = set_enabled_locked(on, true);
     unlock();
     return err;
 }
@@ -324,19 +375,19 @@ esp_err_t wifi_scan_start(void)
     lock();
     esp_err_t err = ESP_ERR_INVALID_STATE;
     if (s_enabled && s_started) {
-        wifi_state_t st = st_get();
-        if (st == WIFI_ST_CONNECTING) {
-            esp_timer_stop(s_retry_tmr);
-            clear_target_locked();
-            s_ignore_disc = esp_wifi_disconnect() == ESP_OK;
-            st_set(WIFI_ST_IDLE, "", 0, 0);
-            st = WIFI_ST_IDLE;
-        }
         taskENTER_CRITICAL(&s_mux);
         bool busy = s_scan_busy;
         if (!busy) { s_scan_busy = true; s_scan_error = ESP_OK; }
         taskEXIT_CRITICAL(&s_mux);
         if (busy) { unlock(); return ESP_ERR_INVALID_STATE; }
+        wifi_state_t st = st_get();
+        /* A previous scan can leave a pending retry even while IDLE. */
+        esp_timer_stop(s_retry_tmr);
+        if (st == WIFI_ST_CONNECTING) {
+            (void)disconnect_if_active_locked();
+            st_set(WIFI_ST_IDLE, "", 0, 0);
+            st = WIFI_ST_IDLE;
+        }
         if (st == WIFI_ST_IDLE || st == WIFI_ST_FAILED) st_set(WIFI_ST_SCANNING, "", 0, 0);
         err = wifi_scan_kick();
         if (err != ESP_OK && (st == WIFI_ST_IDLE || st == WIFI_ST_FAILED)) st_set(st, "", 0, 0);
@@ -344,6 +395,7 @@ esp_err_t wifi_scan_start(void)
     taskENTER_CRITICAL(&s_mux);
     if (err != ESP_OK) { s_scan_error = err; s_scan_busy = false; ++s_scan_seq; }
     taskEXIT_CRITICAL(&s_mux);
+    if (err != ESP_OK) resume_retry_after_scan_locked();
     unlock();
     return err;
 }
@@ -363,7 +415,6 @@ esp_err_t wifi_connect(const char *ssid, const char *pass, bool save)
     lock();
     esp_timer_stop(s_retry_tmr);
     esp_timer_stop(s_rssi_tmr);
-    wifi_state_t st = st_get();
     clear_target_locked();
     strlcpy(s_ssid, ssid, sizeof(s_ssid));
     strlcpy(s_pass, pass, sizeof(s_pass));
@@ -371,20 +422,13 @@ esp_err_t wifi_connect(const char *ssid, const char *pass, bool save)
     esp_err_t err = ESP_OK;
     s_save_on_ip = save;
     if (s_enabled && s_started) {
-        if (st == WIFI_ST_CONNECTED || st == WIFI_ST_CONNECTING) {
-            s_ignore_disc = true;
-            if (esp_wifi_disconnect() != ESP_OK) s_ignore_disc = false;
-        }
+        (void)disconnect_if_active_locked();
         err = do_connect_locked();
     } else if (!s_enabled) {
-        unlock();
-        err = wifi_set_enabled(true);
+        err = set_enabled_locked(true, true);
         if (err != ESP_OK) {
-            lock();
             clear_target_locked();
-            unlock();
         }
-        return err;
     }
     unlock();
     return err;
@@ -404,11 +448,7 @@ esp_err_t wifi_forget(void)
     esp_timer_stop(s_rssi_tmr);
     clear_target_locked();
     if (s_started) {
-        wifi_state_t st = st_get();
-        if (st == WIFI_ST_CONNECTED || st == WIFI_ST_CONNECTING) {
-            err = esp_wifi_disconnect();
-            s_ignore_disc = (err == ESP_OK);
-        }
+        err = disconnect_if_active_locked();
         /* Drop the driver's RAM copy too: with WIFI_STORAGE_RAM it is the only
            other place the forgotten SSID/password live, and nothing may decide
            to reconnect with it after this call. */

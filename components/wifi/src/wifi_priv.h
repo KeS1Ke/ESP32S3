@@ -35,7 +35,11 @@ esp_err_t wifi_scan_kick(void);
 void      wifi_scan_on_done(void);
 int       wifi_scan_copy(wifi_ap_t *out, int max);
 
-/* wifi.c internals */
+/* wifi.c internals (blocking lifecycle operations invoked by wifi_control worker) */
+esp_err_t wifi_set_enabled(bool on);
+esp_err_t wifi_scan_start(void);
+esp_err_t wifi_connect(const char *ssid, const char *pass, bool save);
+esp_err_t wifi_forget(void);
 void      wifi_priv_scan_finished(esp_err_t error);
 
 /* wifi_control.c */

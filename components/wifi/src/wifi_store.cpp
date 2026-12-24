@@ -64,9 +64,13 @@ esp_err_t wifi_store_erase(void)
 {
     NvsHandle nvs;
     esp_err_t err = nvs.open(NS, NVS_READWRITE);
-    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     if (err != ESP_OK) return err;
-    err = nvs_erase_all(nvs.get());
+    err = nvs_erase_key(nvs.get(), "ssid");
+    if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    if (err == ESP_OK) {
+        err = nvs_erase_key(nvs.get(), "pass");
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    }
     if (err == ESP_OK) err = nvs_commit(nvs.get());
     return err;
 }

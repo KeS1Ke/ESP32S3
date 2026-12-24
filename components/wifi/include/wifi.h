@@ -18,16 +18,11 @@ typedef struct { char ssid[33]; int8_t rssi; uint8_t secure; } wifi_ap_t;
 typedef struct { wifi_state_t state; char ssid[33]; int8_t rssi; uint32_t ip; esp_err_t error; } wifi_status_t;
 
 esp_err_t wifi_init(void);                      /* No credentials: STA idle; set up on device. */
-esp_err_t wifi_set_enabled(bool on);
-esp_err_t wifi_scan_start(void);
 int       wifi_scan_results(wifi_ap_t *out, int max);
-esp_err_t wifi_connect(const char *ssid, const char *pass, bool save);  /* Worker API; save only after GOT_IP. */
-esp_err_t wifi_forget(void);
 void      wifi_get_status(wifi_status_t *out);
 uint32_t  wifi_status_seq(void);
 
-/* Additive UI command API. Non-blocking; poll existing snapshots for results.
-   Lifecycle functions above remain synchronous for worker/internal callers. */
+/* Non-blocking UI command API; poll snapshots above for results. */
 typedef enum { WIFI_CMD_ENABLE, WIFI_CMD_DISABLE, WIFI_CMD_FORGET,
                WIFI_CMD_SCAN, WIFI_CMD_CONNECT } wifi_command_t;
 esp_err_t wifi_request(wifi_command_t command);

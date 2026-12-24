@@ -198,7 +198,11 @@ int main(void)
     assert(wifi_init() == ESP_ERR_NO_MEM && timer_count == 0 && timers_deleted == 3 &&
            event_unregs == 5 && wifi_deinited == 4 && destroyed_station == 4 && locks_deleted == 4);
     control_start_error = ESP_OK;
-    assert(wifi_init() == ESP_OK && s_lock);
+    radio_start_error = ESP_FAIL;
+    assert(wifi_init() == ESP_FAIL && !s_enabled && stored_enable_writes == 0);
+    radio_start_error = ESP_OK;
+    assert(wifi_set_enabled(true) == ESP_OK && s_enabled && stored_enable_writes == 1);
+    stored_enable_writes = 0;
     assert(wifi_inited == 5 && wifi_deinited == 4);
     assert(locks_created == 5 && locks_deleted == 4);
     wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_START, NULL);
@@ -233,9 +237,42 @@ int main(void)
     assert(wifi_connect("reconnect", "wireless", true) == ESP_OK);
     unsigned before = disconnects;
     assert(wifi_scan_start() == ESP_OK && read_status().state == WIFI_ST_SCANNING);
-    assert(disconnects == before + 1);
+    assert(disconnects == before + 1 && s_have_target);
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &bad_auth);
+    assert(!s_ignore_disc);
     wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_SCAN_DONE, NULL);
-    assert(read_status().state == WIFI_ST_IDLE);
+    assert(read_status().state == WIFI_ST_IDLE && s_have_target && delays[0].state == 1);
+
+    /* Scan again before the pending retry fires. A queued callback can still run. */
+    assert(wifi_scan_start() == ESP_OK && delays[0].state == 0);
+    unsigned attempts = connects;
+    retry_cb(NULL);
+    assert(connects == attempts && read_status().state == WIFI_ST_SCANNING);
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_SCAN_DONE, NULL);
+    assert(read_status().state == WIFI_ST_IDLE && delays[0].state == 1);
+
+    /* Scanning while waiting in backoff timer must neither call disconnect nor
+       leave s_ignore_disc dangling for the next connection's auth failure. */
+    retry_cb(NULL);
+    assert(read_status().state == WIFI_ST_CONNECTING && s_assoc_active);
+    wifi_event_sta_disconnected_t transient = {.reason = 200};
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &transient);
+    assert(read_status().state == WIFI_ST_CONNECTING && !s_assoc_active && delays[0].state == 1);
+    /* A rejected scan has no SCAN_DONE event to restore the retry timer. */
+    next_scan_error = ESP_FAIL;
+    assert(wifi_scan_start() == ESP_FAIL);
+    assert(read_status().state == WIFI_ST_IDLE && s_have_target && delays[0].state == 1);
+    next_scan_error = ESP_OK;
+    retry_cb(NULL);
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &transient);
+    assert(read_status().state == WIFI_ST_CONNECTING && !s_assoc_active && delays[0].state == 1);
+    before = disconnects;
+    assert(wifi_scan_start() == ESP_OK && disconnects == before && !s_ignore_disc && s_have_target);
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_SCAN_DONE, NULL);
+    assert(read_status().state == WIFI_ST_IDLE && s_have_target && delays[0].state == 1);
+    assert(wifi_connect("wrong_after_backoff_scan", "wireless", true) == ESP_OK);
+    wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &bad_auth);
+    assert(read_status().state == WIFI_ST_FAILED);
 
     erase_error = ESP_OK;
     unsigned disc_before = disconnects;
@@ -262,8 +299,13 @@ int main(void)
     save_enabled_error = ESP_FAIL;
     assert(wifi_set_enabled(true) == ESP_OK && s_enabled);
     wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_START, NULL);
+    wifi_scan_status(&seq, &busy, &error);
+    uint32_t seq_before_stop = seq;
+    esp_err_t err_before_stop = error;
     assert(wifi_set_enabled(false) == ESP_OK && !s_enabled);
     wifi_event_handler(NULL, WIFI_EVENT, WIFI_EVENT_STA_STOP, NULL);
+    wifi_scan_status(&seq, &busy, &error);
+    assert(seq == seq_before_stop && !busy && error == err_before_stop);
     save_enabled_error = ESP_OK;
 
     radio_start_error = ESP_FAIL;

@@ -12,7 +12,9 @@ nvs_handle_t current_handle;
 bool handle_open;
 bool force_zero_handle;
 esp_err_t enabled_write_result;
-unsigned opened, closed;
+unsigned opened, closed, erased_ssid, erased_pass;
+esp_err_t erase_ssid_result = ESP_OK;
+esp_err_t erase_pass_result = ESP_OK;
 char legacy_password[WIFI_PASS_MAX + 1];
 }
 
@@ -58,10 +60,14 @@ esp_err_t nvs_set_str(nvs_handle_t handle, const char *, const char *)
     return ESP_OK;
 }
 
-esp_err_t nvs_erase_key(nvs_handle_t handle, const char *)
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key)
 {
     assert(handle_open && handle == current_handle);
-    return ESP_OK;
+    const std::string_view name(key);
+    assert(name == "ssid" || name == "pass");
+    if (name == "ssid") { ++erased_ssid; return erase_ssid_result; }
+    ++erased_pass;
+    return erase_pass_result;
 }
 
 esp_err_t nvs_commit(nvs_handle_t handle)
@@ -70,7 +76,7 @@ esp_err_t nvs_commit(nvs_handle_t handle)
     return ESP_OK;
 }
 
-esp_err_t nvs_erase_all(nvs_handle_t) { return ESP_OK; }
+esp_err_t nvs_erase_all(nvs_handle_t) { assert(false && "must preserve 'en' key"); return ESP_FAIL; }
 esp_err_t nvs_get_u8(nvs_handle_t, const char *, uint8_t *out) { *out = 0; return ESP_OK; }
 esp_err_t nvs_set_u8(nvs_handle_t, const char *, uint8_t) { return enabled_write_result; }
 
@@ -89,6 +95,16 @@ int main()
     assert(!wifi_store_load_enabled() && opened == zero_opened + 1 && closed == opened);
     force_zero_handle = false;
 
+    /* wifi_store_erase deletes only ssid/pass and preserves radio "en". */
+    assert(wifi_store_erase() == ESP_OK && erased_ssid == 1 && erased_pass == 1);
+    assert(!wifi_store_load_enabled());
+    erase_ssid_result = ESP_ERR_NVS_NOT_FOUND;
+    erase_pass_result = ESP_ERR_NVS_NOT_FOUND;
+    assert(wifi_store_erase() == ESP_OK && erased_ssid == 2 && erased_pass == 2);
+    erase_ssid_result = ESP_FAIL;
+    assert(wifi_store_erase() == ESP_FAIL);
+    erase_ssid_result = erase_pass_result = ESP_OK;
+
     assert(!handle_open && current_handle == 0 && opened == closed);
-    std::puts("PASS wifi credential store: NVS close, zero-handle and Wi-Fi errors");
+    std::puts("PASS wifi credential store: NVS close, selective erase, zero-handle and Wi-Fi errors");
 }
