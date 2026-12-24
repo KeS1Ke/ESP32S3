@@ -53,19 +53,26 @@ const response=(status,data)=>responses.push({status,data});
  complete({ok:false,status:401,json:async()=>({error:'pair_required'})});await sending;
  assert.equal(evaluate('token'),replacement);assert.equal(evaluate('online'),true);
  assert.equal(get('controls').disabled,false);
- // Preview reads RGB565 with authentication and stops displaying on errors.
+ // Preview reads RGB565 with authentication and hides only after 3 consecutive errors.
  response(200,new Uint8Array(320*240*2).fill(255).buffer);
  await evaluate('previewOn=true;previewFrame()');
  assert.equal(requests.at(-1).path,'/api/camera/frame');
  assert.equal(get('preview').hidden,false);assert.equal(get('preview').frame.data[0],255);
+ response(409,{});await evaluate('previewFrame()');assert.equal(get('preview').hidden,false);
+ response(409,{});await evaluate('previewFrame()');assert.equal(get('preview').hidden,false);
  response(409,{});await evaluate('previewFrame()');assert.equal(get('preview').hidden,true);
+ response(200,new Uint8Array(320*240*2).fill(255).buffer);
+ await evaluate('previewFrame()');assert.equal(get('preview').hidden,false);
  evaluate('stopPreview()');
- // A multi-chunk upload sends exact offsets and awaits SD commit, never multipart.
+ // A multi-chunk upload disables controls while active, sends exact offsets and awaits SD commit.
  const file=new Blob([new Uint8Array(40000)]);file.name='song.mp3';get('uploadFile').files=[file];
- response(200,{id:'abcdef0123456789',chunk_size:32768});
+ let controlsDisabledDuringUpload=false;
+ responses.push(()=>{controlsDisabledDuringUpload=get('controls').disabled;return {ok:true,status:200,json:async()=>({id:'abcdef0123456789',chunk_size:32768})}});
  response(200,{received:32768,done:false,catalog_queued:false});
  response(200,{received:40000,done:true,catalog_queued:true});response(200,sample);
  await get('uploadButton').events.click();
+ assert.equal(controlsDisabledDuringUpload,true);
+ assert.equal(get('controls').disabled,false);
  const chunks=requests.filter(r=>r.path==='/api/upload/chunk');assert.equal(chunks.length,2);
  assert.equal(chunks[0].options.body.size,32768);assert.equal(chunks[1].options.body.size,7232);
  assert.equal(chunks[1].options.headers['X-Upload-Offset'],'32768');
@@ -79,7 +86,11 @@ const response=(status,data)=>responses.push({status,data});
  assert.equal(requests.at(-2).path,'/api/upload/cancel');assert.match(get('uploadStatus').textContent,/写入失败/);
  const unsupported=new Blob(['mp4']);unsupported.name='clip.mp4';get('uploadFile').files=[unsupported];
  const beforeUpload=requests.length;await get('uploadButton').events.click();assert.equal(requests.length,beforeUpload);
- get('disconnect').events.click();assert.equal(get('dashboard').hidden,true);
+ // Non-JSON error bodies preserve HTTP status (e.g. plain-text 500 or 401 from httpd).
+ responses.push(()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('plain text')}}));
+ await evaluate('poll()');assert.equal(get('controls').disabled,true);assert.equal(get('dashboard').hidden,false);
+ responses.push(()=>({ok:false,status:401,json:async()=>{throw new SyntaxError('plain text')}}));
+ await evaluate('poll()');assert.equal(get('dashboard').hidden,true);assert.equal(storage.size,0);
  assert.equal(responses.length,0);
  console.log('PASS web behavior: pairing, authenticated commands, actual status, errors, disconnect/recovery, stale responses, RGB565 preview, chunked upload and cleanup');
 })().catch(e=>{console.error(e);process.exitCode=1});

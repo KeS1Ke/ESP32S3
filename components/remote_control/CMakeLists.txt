@@ -5,8 +5,8 @@ endif()
 idf_component_register(SRCS "src/remote_control.c" "src/remote_protocol.cpp"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "src"
-                       REQUIRES resource_guard media voice_control camera json esp_http_server esp_netif esp_timer esp_hw_support freertos
-                       PRIV_REQUIRES log
+                       REQUIRES esp_common
+                       PRIV_REQUIRES resource_guard media voice_control camera json esp_http_server esp_netif esp_timer esp_hw_support freertos log
                        EMBED_TXTFILES "web/remote.html")
 
 target_compile_options(${COMPONENT_LIB} PRIVATE

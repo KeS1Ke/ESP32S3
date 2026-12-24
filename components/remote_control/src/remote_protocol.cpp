@@ -65,6 +65,6 @@ remote_command_t remote_parse(const char *body, size_t length, int *value)
         volume = volume * 10 + digit - '0';
     }
     if (volume > 100) return REMOTE_INVALID;
-    *value = volume;
+    if (value) *value = volume;
     return REMOTE_VOLUME;
 }

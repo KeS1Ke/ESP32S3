@@ -2,6 +2,10 @@
 #include <stdbool.h>
 #include "esp_err.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct {
     bool enabled;
     bool running;
@@ -15,3 +19,7 @@ typedef struct {
 esp_err_t remote_control_init(void);
 esp_err_t remote_control_enable(bool enabled);
 void remote_control_status(remote_status_t *out);
+
+#ifdef __cplusplus
+}
+#endif

@@ -19,7 +19,9 @@ static struct HostMutex test_mutex;
 static bool create_ok=true;
 static void (*worker_entry)(void *);
 static int64_t now;
-static int actions, volume, voice, captures;
+static int actions, volume, voice, captures, last_preview_timeout = -1;
+static int recv_timeouts_left;
+static int64_t recv_timeout_step;
 static bool accept=true, revoke_on_read;
 static bool server_live;
 static unsigned starts, stops, deleted;
@@ -145,6 +147,11 @@ esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *req, const char *name, char *
 int httpd_req_recv(httpd_req_t *req, char *out, size_t length)
 {
     if (revoke_on_read) assert(remote_control_enable(false)==ESP_OK);
+    if (recv_timeouts_left > 0) {
+        --recv_timeouts_left;
+        now += recv_timeout_step;
+        return HTTPD_SOCK_ERR_TIMEOUT;
+    }
     if (req->recv_limit<0) return -1;
     if (req->recv_limit>0 && length>(size_t)req->recv_limit) length=req->recv_limit;
     memcpy(out,req->body+req->offset,length);
@@ -196,7 +203,8 @@ void voice_control_status(voice_status_t *out) { *out=(voice_status_t){.enabled=
 camera_state_t camera_state(void) { return CAMERA_STATE_CLOSED; }
 esp_err_t camera_capture_still(camera_still_t *out, int timeout_ms)
 {
-    (void)out; (void)timeout_ms;
+    (void)out;
+    last_preview_timeout = timeout_ms;
     return ESP_FAIL;
 }
 void camera_still_free(camera_still_t *still) { (void)still; assert(false); }
@@ -228,9 +236,28 @@ static void handler_cases(void) {
     r=request("volume=101");r.auth=auth;command(&r);assert(!strcmp(r.code,"400 Bad Request")&&volume==100);
     accept=false;r=request("next");r.auth=auth;command(&r);assert(!strcmp(r.code,"409 Conflict")&&actions==1);
     r=request("play");r.auth=auth;r.recv_limit=-1;command(&r);assert(!strcmp(r.code,"400 Bad Request"));
+    /* Transient 1s socket read timeouts retry until deadline in body_read() and upload_chunk(). */
+    accept=true;
+    recv_timeouts_left=2;recv_timeout_step=500000;
+    r=request("play");r.auth=auth;command(&r);assert(!strcmp(r.code,"202 Accepted")&&actions==2&&recv_timeouts_left==0);
+    recv_timeouts_left=5;recv_timeout_step=1000000;
+    r=request("play");r.auth=auth;command(&r);assert(!strcmp(r.code,"400 Bad Request"));
+    recv_timeouts_left=0;recv_timeout_step=0;
+    /* Preview grab uses bounded wait (30..50ms) instead of 0ms instant fail. */
+    r=request("");r.auth=auth;camera_preview(&r);
+    assert(!strcmp(r.code,"409 Conflict") && last_preview_timeout>=30 && last_preview_timeout<=50);
+    /* upload_chunk retries transient HTTPD_SOCK_ERR_TIMEOUT before deadline. */
+    upload.file=tmpfile();assert(upload.file);
+    strcpy(upload.id,"0123456789abcdef");upload.total=10;upload.received=0;upload.touched=now;
+    recv_timeouts_left=2;recv_timeout_step=1000000;
+    r=request("hello");r.auth=auth;r.upload_id="0123456789abcdef";r.upload_offset="0";
+    upload_chunk(&r);
+    assert(!strcmp(r.code,"200 OK")&&upload.received==5&&recv_timeouts_left==0);
+    upload_clear();
+    remote_control_status(NULL);
     r=request("play");r.auth="Bearer 0123456789abcdef0123456789abcdee";command(&r);assert(!strcmp(r.code,"401 Unauthorized"));
     assert(remote_control_enable(false)==ESP_OK);assert(!status.enabled&&!status.paired&&!token[0]&&!status.pin[0]);
-    r=request("play");r.auth=auth;command(&r);assert(!strcmp(r.code,"401 Unauthorized")&&actions==1);
+    r=request("play");r.auth=auth;command(&r);assert(!strcmp(r.code,"401 Unauthorized")&&actions==2);
     uint32_t stale=generation;
     remote_control_enable(true);
     assert(!status.running);

@@ -22,8 +22,8 @@ def main():
         server_includes = ["tests/host_stubs", "components/remote_control/src", str(cjson_dir)]
         server_includes += [f"components/{component}/include" for component in components]
         run(work,'server',[ROOT/'tests/test_remote_server.c',protocol,cjson_dir/'cJSON.c'],server_includes)
-        html=(ROOT/'components/remote_control/web/remote.html').read_text()
-        script=work/'remote.js';script.write_text(html.split('<script>')[1].split('</script>')[0])
+        html=(ROOT/'components/remote_control/web/remote.html').read_text(encoding='utf-8')
+        script=work/'remote.js';script.write_text(html.split('<script>')[1].split('</script>')[0],encoding='utf-8')
         subprocess.run(['node','--check',str(script)],check=True)
         subprocess.run(['node',str(ROOT/'tests/test_remote_web.cjs'),str(script)],check=True)
 

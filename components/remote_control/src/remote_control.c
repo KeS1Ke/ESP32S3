@@ -1,6 +1,7 @@
 #include "remote_control.h"
 #include "remote_protocol.h"
 #include "resource_guard.h"
+#include "camera.h"
 #include "media.h"
 #include "voice_control.h"
 #include "cJSON.h"
@@ -20,6 +21,10 @@
 #include <sys/stat.h>
 
 #define REMOTE_PORT 8080
+#define REMOTE_PREVIEW_GRAB_TIMEOUT_MS 40
+#ifndef HTTPD_SOCK_ERR_TIMEOUT
+#define HTTPD_SOCK_ERR_TIMEOUT (-3)
+#endif
 static const char *TAG = "remote_control";
 static SemaphoreHandle_t lock;
 static TaskHandle_t worker;
@@ -86,6 +91,27 @@ static bool authorized(httpd_req_t *req)
         strlen(auth) == 39 && memcmp(auth, "Bearer ", 7) == 0 && remote_equal(auth + 7, token, 32);
 }
 
+static bool paired_request(httpd_req_t *req)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool ok = authorized(req);
+    xSemaphoreGive(lock);
+    return ok;
+}
+
+static bool require_paired(httpd_req_t *req, esp_err_t *err_out)
+{
+    if (!host_allowed(req)) {
+        *err_out = reply(req, "403 Forbidden", "{\"error\":\"host\"}");
+        return false;
+    }
+    if (!paired_request(req)) {
+        *err_out = reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+        return false;
+    }
+    return true;
+}
+
 static esp_err_t body_read(httpd_req_t *req, char *body, size_t cap)
 {
     if (req->content_len == 0 || req->content_len >= cap) return ESP_ERR_INVALID_SIZE;
@@ -94,6 +120,7 @@ static esp_err_t body_read(httpd_req_t *req, char *body, size_t cap)
     while (got < req->content_len) {
         if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
         int n = httpd_req_recv(req, body + got, req->content_len - got);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (n <= 0) return ESP_ERR_TIMEOUT;
         got += (size_t)n;
     }
@@ -149,11 +176,8 @@ static esp_err_t pair(httpd_req_t *req)
 
 static esp_err_t snapshot(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
-    xSemaphoreTake(lock, portMAX_DELAY);
-    bool ok = authorized(req);
-    xSemaphoreGive(lock);
-    if (!ok) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     media_audio_info_t audio;
     voice_status_t voice;
     media_camera_info_t camera;
@@ -175,14 +199,11 @@ static esp_err_t snapshot(httpd_req_t *req)
 
 static esp_err_t command(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
     /* Reject unauthenticated bodies before reading them, then recheck at commit. */
-    xSemaphoreTake(lock, portMAX_DELAY);
-    bool ok = authorized(req);
-    xSemaphoreGive(lock);
-    if (!ok) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     char body[32];
-    esp_err_t err = body_read(req, body, sizeof(body));
+    err = body_read(req, body, sizeof(body));
     if (err != ESP_OK) return reply(req, "400 Bad Request", "{\"error\":\"invalid_body\"}");
     int value = 0;
     remote_command_t cmd = remote_parse(body, req->content_len, &value);
@@ -209,14 +230,6 @@ static esp_err_t command(httpd_req_t *req)
                       reply(req, "409 Conflict", "{\"error\":\"not_ready_or_busy\"}");
 }
 
-static bool paired_request(httpd_req_t *req)
-{
-    xSemaphoreTake(lock, portMAX_DELAY);
-    bool ok = authorized(req);
-    xSemaphoreGive(lock);
-    return ok;
-}
-
 /* HTTP task owns upload state; worker cleans it only after httpd_stop joins. */
 #define UPLOAD_LIMIT (128U * 1024U * 1024U)
 #define UPLOAD_CHUNK (32U * 1024U)
@@ -237,10 +250,10 @@ static void upload_clear(void)
 
 static esp_err_t camera_preview(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
-    if (!paired_request(req)) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     camera_still_t still = {0};
-    if (camera_capture_still(&still, 0) != ESP_OK)
+    if (camera_capture_still(&still, REMOTE_PREVIEW_GRAB_TIMEOUT_MS) != ESP_OK)
         return reply(req, "409 Conflict", "{\"error\":\"camera_not_ready\"}");
     if (still.is_jpeg || still.width != CAMERA_FRAME_W || still.height != CAMERA_FRAME_H ||
         still.len != CAMERA_FRAME_W * CAMERA_FRAME_H * 2) {
@@ -254,15 +267,15 @@ static esp_err_t camera_preview(httpd_req_t *req)
     httpd_resp_set_type(req, "application/octet-stream");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-    esp_err_t err = httpd_resp_send(req, (const char *)still.data, still.len);
+    err = httpd_resp_send(req, (const char *)still.data, still.len);
     camera_still_free(&still);
     return err;
 }
 
 static esp_err_t upload_start(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
-    if (!paired_request(req)) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     if (!media_sd_ready()) return reply(req, "409 Conflict", "{\"error\":\"sd_not_ready\"}");
     char body[512];
     if (body_read(req, body, sizeof(body)) != ESP_OK)
@@ -316,8 +329,8 @@ static esp_err_t upload_start(httpd_req_t *req)
 
 static esp_err_t upload_chunk(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
-    if (!paired_request(req)) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     char id[24], offset[24], expected[24];
     snprintf(expected, sizeof(expected), "%zu", upload.received);
     if (!upload.id[0] || httpd_req_get_hdr_value_str(req, "X-Upload-Id", id, sizeof(id)) != ESP_OK ||
@@ -339,6 +352,7 @@ static esp_err_t upload_chunk(httpd_req_t *req)
         size_t want = req->content_len - got;
         if (want > sizeof(upload_buffer)) want = sizeof(upload_buffer);
         int n = httpd_req_recv(req, upload_buffer, want);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
         if (n <= 0) { ok = false; error = "upload_interrupted"; break; }
         if (fwrite(upload_buffer, 1, (size_t)n, upload.file) != (size_t)n) { ok = false; break; }
         got += (size_t)n;
@@ -385,8 +399,8 @@ static esp_err_t upload_chunk(httpd_req_t *req)
 
 static esp_err_t upload_cancel(httpd_req_t *req)
 {
-    if (!host_allowed(req)) return reply(req, "403 Forbidden", "{\"error\":\"host\"}");
-    if (!paired_request(req)) return reply(req, "401 Unauthorized", "{\"error\":\"pair_required\"}");
+    esp_err_t err;
+    if (!require_paired(req, &err)) return err;
     char id[24];
     if (httpd_req_get_hdr_value_str(req, "X-Upload-Id", id, sizeof(id)) == ESP_OK && !strcmp(id, upload.id))
         upload_clear();
@@ -554,6 +568,7 @@ esp_err_t remote_control_enable(bool enabled)
 
 void remote_control_status(remote_status_t *out)
 {
+    if (!out) return;
     if (!lock) { *out = (remote_status_t){.error = ESP_ERR_INVALID_STATE}; return; }
     xSemaphoreTake(lock, portMAX_DELAY);
     *out = status;

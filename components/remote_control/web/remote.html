@@ -1,125 +1,965 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#f3f0e8"><meta name="color-scheme" content="light">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f3f0e8">
+<meta name="color-scheme" content="light">
 <title>S3 Media · 随身控制台</title>
 <style>
-:root{--paper:#f3f0e8;--card:#fffdf7;--ink:#232922;--muted:#73796d;--line:#dedfd3;--accent:#d9ef8b;--green:#405d36;--warn:#a84b2f}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}button,input{font:inherit}button{cursor:pointer;touch-action:manipulation}button:disabled{cursor:default;opacity:.4}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #698f45;outline-offset:4px}[hidden]{display:none!important}.shell{max-width:920px;margin:auto;padding:26px 20px max(28px,env(safe-area-inset-bottom))}header{display:flex;align-items:center;justify-content:space-between;margin-bottom:32px}.brand{font-size:21px;font-weight:800;letter-spacing:-1px}.brand span{font-size:10px;letter-spacing:2px;margin-left:10px;color:var(--muted);font-weight:500}.badge{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:30px;padding:6px 11px;font-size:12px;color:var(--muted)}.dot{width:7px;height:7px;border-radius:50%;background:#aaa}.badge.online .dot{background:#62864b;box-shadow:0 0 0 3px #e2eace}.intro{margin-bottom:28px}.eyebrow{color:var(--green);font-size:10px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase}h1{font-size:clamp(30px,6vw,44px);line-height:1.25;letter-spacing:-1.5px;margin:9px 0 12px}h2{font-size:17px;margin:0}p{margin:0;color:var(--muted)}.card{border:1px solid var(--line);border-radius:24px;background:var(--card);padding:24px}.pair-card{max-width:520px;margin:0 auto 28px}.pair-title{display:flex;align-items:center;gap:12px;margin-bottom:16px}.icon-box{width:44px;height:44px;display:grid;place-items:center;background:#edf1e1;border-radius:14px;color:var(--green)}svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.hint{font-size:13px;line-height:1.8}.pin-label{display:block;font-size:12px;font-weight:600;margin:22px 0 8px}.pin{width:100%;background:var(--paper);border:1px solid var(--line);border-radius:13px;text-align:center;font-size:30px;letter-spacing:12px;padding:10px 0 10px 12px;font-variant-numeric:tabular-nums;color:var(--ink)}.primary{width:100%;border:0;border-radius:13px;background:var(--ink);color:#fff;padding:14px;margin-top:14px;font-weight:600}.fine{font-size:11px;color:var(--muted);margin-top:14px}.layout{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}.player{grid-row:span 2}.card-top{display:flex;align-items:center;justify-content:space-between}.overline{font-size:10px;letter-spacing:2px;color:var(--muted)}.pill{background:#edf1e1;color:var(--green);border-radius:30px;font-size:11px;padding:4px 10px}.art{width:148px;height:148px;border-radius:50%;margin:28px auto 22px;background:repeating-radial-gradient(circle at center,#324232 0,#324232 2px,#253326 3px,#253326 5px);position:relative;border:9px solid #e8ecdf;box-shadow:0 12px 25px #26342212}.art:before{content:"B / 3";position:absolute;inset:42px;border-radius:50%;background:var(--accent);display:grid;place-items:center;font-size:12px;letter-spacing:1px;font-weight:800}.art:after{content:"";position:absolute;inset:65px;border-radius:50%;background:var(--card)}.track{text-align:center}.track h2{font-size:24px;letter-spacing:-.8px}.track p{font-size:12px;margin-top:4px}.timeline{margin:25px 0 17px}progress{display:block;appearance:none;width:100%;height:4px;border:0;background:var(--line);border-radius:4px;overflow:hidden}progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress-value{background:var(--green)}progress::-moz-progress-bar{background:var(--green)}.times{display:flex;justify-content:space-between;margin-top:7px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}.transport{display:flex;justify-content:center;align-items:center;gap:10px}.transport button{height:52px;min-width:52px;border:1px solid var(--line);border-radius:16px;background:transparent;display:grid;place-items:center}.transport .play{background:var(--accent);border-color:var(--accent);flex:1;max-width:100px}.transport .pause{background:#edf0e7;flex:1;max-width:100px}.volume-row{margin-top:26px;border-top:1px solid var(--line);padding-top:20px}.volume-label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:10px}.volume-label output{font-variant-numeric:tabular-nums;color:var(--muted)}input[type=range]{width:100%;accent-color:var(--green);height:25px;margin:0}.feature-head{display:flex;align-items:center;gap:12px;margin-bottom:13px}.feature-head p{font-size:11px}.feature-footer{display:flex;justify-content:space-between;align-items:center;margin-top:18px;font-size:12px;color:var(--muted)}.switch{border:0;background:#d9ddcf;width:48px;height:28px;border-radius:25px;padding:4px;transition:background .2s}.switch:before{content:"";display:block;width:20px;height:20px;border-radius:50%;background:white;box-shadow:0 1px 3px #0002;transition:transform .2s}.switch[aria-checked=true]{background:var(--green)}.switch[aria-checked=true]:before{transform:translateX(20px)}.small-button{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:10px 15px;min-height:44px}.commands{display:flex;gap:6px;flex-wrap:wrap;margin-top:15px}.commands span{padding:3px 9px;background:var(--paper);font-size:11px;border-radius:6px}.device-row{margin-top:16px;display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:18px;padding:15px 18px;font-size:12px}.device-row p{font-size:11px}.link-button{border:0;background:none;padding:10px 0 10px 16px;font-size:12px;text-decoration:underline;color:var(--muted)}fieldset{padding:0;border:0;margin:0;min-width:0}.notice{font-size:13px;padding:12px 16px;background:#e9eddf;border-radius:12px;margin-bottom:16px;min-height:44px}.notice.error{background:#f3e4da;color:var(--warn)}footer{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;margin-top:25px;letter-spacing:.3px}.details{font-size:12px;color:var(--muted);margin-top:20px}.details summary{cursor:pointer;min-height:35px}.details p{margin-top:8px}#endpoint{overflow-wrap:anywhere;font-family:ui-monospace,monospace}@media(max-width:620px){.shell{padding:20px 16px 28px}header{margin-bottom:25px}.brand span{display:none}.intro{margin-bottom:23px}h1{font-size:34px}.layout{grid-template-columns:1fr}.card{padding:21px}.player{grid-row:auto}.art{width:126px;height:126px;margin:20px auto 17px}.art:before{inset:32px}.art:after{inset:54px}.timeline{margin-top:20px}.feature-footer{margin-top:14px}footer{gap:14px}.pair-card{padding:22px}.device-row{gap:10px}}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+:root {
+  --paper: #f3f0e8;
+  --card: #fffdf7;
+  --ink: #232922;
+  --muted: #73796d;
+  --line: #dedfd3;
+  --accent: #d9ef8b;
+  --green: #405d36;
+  --warn: #a84b2f;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+button, input { font: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: .4; }
+button:focus-visible, input:focus-visible, a:focus-visible {
+  outline: 3px solid #698f45;
+  outline-offset: 4px;
+}
+[hidden] { display: none !important; }
+.shell {
+  max-width: 920px;
+  margin: auto;
+  padding: 26px 20px max(28px, env(safe-area-inset-bottom));
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 32px;
+}
+.brand {
+  font-size: 21px;
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+.brand span {
+  font-size: 10px;
+  letter-spacing: 2px;
+  margin-left: 10px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  padding: 6px 11px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #aaa;
+}
+.badge.online .dot {
+  background: #62864b;
+  box-shadow: 0 0 0 3px #e2eace;
+}
+.intro { margin-bottom: 28px; }
+.eyebrow {
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 2.5px;
+  text-transform: uppercase;
+}
+h1 {
+  font-size: clamp(30px, 6vw, 44px);
+  line-height: 1.25;
+  letter-spacing: -1.5px;
+  margin: 9px 0 12px;
+}
+h2 { font-size: 17px; margin: 0; }
+p { margin: 0; color: var(--muted); }
+.card {
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--card);
+  padding: 24px;
+}
+.pair-card { max-width: 520px; margin: 0 auto 28px; }
+.pair-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.icon-box {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: #edf1e1;
+  border-radius: 14px;
+  color: var(--green);
+}
+svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hint { font-size: 13px; line-height: 1.8; }
+.pin-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin: 22px 0 8px;
+}
+.pin {
+  width: 100%;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  text-align: center;
+  font-size: 30px;
+  letter-spacing: 12px;
+  padding: 10px 0 10px 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.primary {
+  width: 100%;
+  border: 0;
+  border-radius: 13px;
+  background: var(--ink);
+  color: #fff;
+  padding: 14px;
+  margin-top: 14px;
+  font-weight: 600;
+}
+.fine { font-size: 11px; color: var(--muted); margin-top: 14px; }
+.layout {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  gap: 16px;
+}
+.player { grid-row: span 2; }
+.card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.overline { font-size: 10px; letter-spacing: 2px; color: var(--muted); }
+.pill {
+  background: #edf1e1;
+  color: var(--green);
+  border-radius: 30px;
+  font-size: 11px;
+  padding: 4px 10px;
+}
+.art {
+  width: 148px;
+  height: 148px;
+  border-radius: 50%;
+  margin: 28px auto 22px;
+  background: repeating-radial-gradient(circle at center, #324232 0, #324232 2px, #253326 3px, #253326 5px);
+  position: relative;
+  border: 9px solid #e8ecdf;
+  box-shadow: 0 12px 25px #26342212;
+}
+.art:before {
+  content: "B / 3";
+  position: absolute;
+  inset: 42px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  letter-spacing: 1px;
+  font-weight: 800;
+}
+.art:after {
+  content: "";
+  position: absolute;
+  inset: 65px;
+  border-radius: 50%;
+  background: var(--card);
+}
+.track { text-align: center; }
+.track h2 { font-size: 24px; letter-spacing: -.8px; }
+.track p { font-size: 12px; margin-top: 4px; }
+.timeline { margin: 25px 0 17px; }
+progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--green); }
+progress::-moz-progress-bar { background: var(--green); }
+.times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 7px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.transport {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+.transport button {
+  height: 52px;
+  min-width: 52px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+.transport .play {
+  background: var(--accent);
+  border-color: var(--accent);
+  flex: 1;
+  max-width: 100px;
+}
+.transport .pause {
+  background: #edf0e7;
+  flex: 1;
+  max-width: 100px;
+}
+.volume-row {
+  margin-top: 26px;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.volume-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+.volume-label output { font-variant-numeric: tabular-nums; color: var(--muted); }
+input[type=range] {
+  width: 100%;
+  accent-color: var(--green);
+  height: 25px;
+  margin: 0;
+}
+.feature-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+.feature-head p { font-size: 11px; }
+.feature-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.switch {
+  border: 0;
+  background: #d9ddcf;
+  width: 48px;
+  height: 28px;
+  border-radius: 25px;
+  padding: 4px;
+  transition: background .2s;
+}
+.switch:before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0002;
+  transition: transform .2s;
+}
+.switch[aria-checked=true] { background: var(--green); }
+.switch[aria-checked=true]:before { transform: translateX(20px); }
+.small-button {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 12px;
+  padding: 10px 15px;
+  min-height: 44px;
+}
+.commands {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 15px;
+}
+.commands span {
+  padding: 3px 9px;
+  background: var(--paper);
+  font-size: 11px;
+  border-radius: 6px;
+}
+.device-row {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 15px 18px;
+  font-size: 12px;
+}
+.device-row p { font-size: 11px; }
+.link-button {
+  border: 0;
+  background: none;
+  padding: 10px 0 10px 16px;
+  font-size: 12px;
+  text-decoration: underline;
+  color: var(--muted);
+}
+fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+.notice {
+  font-size: 13px;
+  padding: 12px 16px;
+  background: #e9eddf;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  min-height: 44px;
+}
+.notice.error { background: #f3e4da; color: var(--warn); }
+footer {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 25px;
+  letter-spacing: .3px;
+}
+.details { font-size: 12px; color: var(--muted); margin-top: 20px; }
+.details summary { cursor: pointer; min-height: 35px; }
+.details p { margin-top: 8px; }
+#endpoint { overflow-wrap: anywhere; font-family: ui-monospace, monospace; }
+.preview {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4/3;
+  background: #232922;
+  border-radius: 12px;
+  margin-top: 14px;
+}
+.upload-card { margin-top: 16px; }
+.upload-card input { width: 100%; margin: 14px 0; }
+.upload-card progress { margin-top: 14px; height: 8px; }
 
-.preview{width:100%;height:auto;aspect-ratio:4/3;background:#232922;border-radius:12px;margin-top:14px}.upload-card{margin-top:16px}.upload-card input{width:100%;margin:14px 0}.upload-card progress{margin-top:14px;height:8px}
+@media (max-width: 620px) {
+  .shell { padding: 20px 16px 28px; }
+  header { margin-bottom: 25px; }
+  .brand span { display: none; }
+  .intro { margin-bottom: 23px; }
+  h1 { font-size: 34px; }
+  .layout { grid-template-columns: 1fr; }
+  .card { padding: 21px; }
+  .player { grid-row: auto; }
+  .art { width: 126px; height: 126px; margin: 20px auto 17px; }
+  .art:before { inset: 32px; }
+  .art:after { inset: 54px; }
+  .timeline { margin-top: 20px; }
+  .feature-footer { margin-top: 14px; }
+  footer { gap: 14px; }
+  .pair-card { padding: 22px; }
+  .device-row { gap: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
 </style>
 </head>
 <body>
 <div class="shell">
-<header><div class="brand">S3 Media<span>POCKET CONTROL</span></div><div id="badge" class="badge"><i class="dot"></i><span id="connection">等待配对</span></div></header>
-<div class="intro"><div class="eyebrow">YOUR DEVICE. WITHIN REACH.</div><h1>随手一触，<br>音乐就在身边。</h1><p>播放、语音与快门，在手机上轻松掌控。</p></div>
-<div id="notice" class="notice" role="status" aria-live="polite">请先用设备屏幕上的配对码连接。</div>
-<section id="pairCard" class="card pair-card" aria-labelledby="pairTitle">
-<div class="pair-title"><div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg></div><h2 id="pairTitle">连接你的 S3 Media</h2></div>
-<p class="hint">在设备 Setting 页开启 <b>Phone control</b>，输入屏幕显示的六位配对码。</p>
-<form id="pairForm"><label class="pin-label" for="pin">设备配对码</label><input id="pin" class="pin" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required aria-describedby="pairHelp"><button id="pairButton" class="primary" type="submit">配对并开始控制</button></form>
-<p id="pairHelp" class="fine">配对码仅显示在设备上。每次开启生成新码，一次配对一台手机。</p>
-<details class="details"><summary>ESP32 正连着我的手机热点？</summary><p>保持热点开启，用本机浏览器访问设备显示的地址（包含 :8080）。部分手机限制热点客户端互访；若无法访问，可让两端连接同一路由器。</p></details>
-</section>
-<div id="dashboard" hidden>
-<fieldset id="controls" disabled aria-label="设备控制">
-<div class="layout">
-<section class="card player" aria-labelledby="track"><div class="card-top"><span class="overline">NOW PLAYING</span><span id="playState" class="pill">未播放</span></div><div class="art" aria-hidden="true"></div><div class="track"><h2 id="track">等待设备状态</h2><p id="trackHint">SD CARD · 本地音乐</p></div>
-<div class="timeline"><progress id="progress" value="0" max="1" aria-label="播放进度"></progress><div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div></div>
-<div class="transport"><button type="button" data-cmd="previous" aria-label="上一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14m12-14L8 12l10 7z"/></svg></button><button type="button" class="play" data-cmd="play" aria-label="播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8z"/></svg></button><button type="button" class="pause" data-cmd="pause" aria-label="暂停"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg></button><button type="button" data-cmd="next" aria-label="下一首"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l10 7-10 7z"/></svg></button></div>
-<div class="volume-row"><div class="volume-label"><label for="volume">扬声器音量</label><output id="volumeValue" for="volume">—</output></div><input id="volume" type="range" min="0" max="100" value="0" aria-label="音量百分比"></div></section>
-<section class="card"><div class="feature-head"><div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></svg></div><div><h2>说一声，就听见</h2><p>离线语音控制</p></div></div><p class="hint">开启麦克风，用四个简单指令控制音乐。声音只在设备本地处理。</p><div class="commands"><span>播放</span><span>暂停</span><span>下一首</span><span>上一首</span></div><div class="feature-footer"><span id="voiceState">麦克风已关闭</span><button type="button" id="voiceSwitch" class="switch" role="switch" aria-checked="false" aria-label="语音控制"></button></div></section>
-<section class="card"><div class="feature-head"><div class="icon-box"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></div><div><h2>留住这一刻</h2><p id="captureCount">远程快门</p></div></div><p class="hint">先在 S3 Media 打开 Camera 页，开启预览即可实时查看取景。拍照仍保存到设备 SD 卡。</p><canvas id="preview" class="preview" width="320" height="240" hidden aria-label="设备摄像头实时画面"></canvas><p id="previewStatus" class="fine">预览已关闭</p><button id="previewToggle" class="small-button" type="button">开启实时预览</button><div class="feature-footer"><span id="captureState">等待摄像头</span><button id="captureButton" class="small-button" type="button" data-cmd="capture">拍一张</button></div></section>
-</div>
-<section class="card upload-card"><h2>传到设备 SD 卡</h2><p class="hint">音乐：MP3 / WAV / FLAC；照片：JPG / PNG / BMP；视频：MJPEG 编码的 AVI（不支持直接播放 MP4 / MOV）。每个文件最大 128 MiB，同名文件不会覆盖。</p><input id="uploadFile" type="file" accept=".mp3,.wav,.flac,.jpg,.jpeg,.png,.bmp,.avi" aria-label="选择上传文件"><button id="uploadButton" class="small-button" type="button">上传文件</button><progress id="uploadProgress" max="100" value="0" aria-label="上传进度"></progress><p id="uploadStatus" class="fine" role="status">上传后加入对应媒体目录。每类最多显示 40 项；视频播放期间，列表更新可能延后。</p></section>
-</fieldset>
-<div class="device-row"><div><strong>ESP32-S3 Media</strong><p id="endpoint"></p></div><button id="disconnect" type="button" class="link-button">退出配对</button></div>
-<p class="fine">使用可信的 Wi-Fi / 热点。本地 HTTP 连接不加密；外放声音可能影响语音识别。</p>
-</div>
-<footer><span>S3 Media / PERSONAL DEVICE CONTROL</span><span>本地连接 · 无需云端</span></footer>
+  <header>
+    <div class="brand">S3 Media<span>POCKET CONTROL</span></div>
+    <div id="badge" class="badge"><i class="dot"></i><span id="connection">等待配对</span></div>
+  </header>
+
+  <div class="intro">
+    <div class="eyebrow">YOUR DEVICE. WITHIN REACH.</div>
+    <h1>随手一触，<br>音乐就在身边。</h1>
+    <p>播放、语音与快门，在手机上轻松掌控。</p>
+  </div>
+
+  <div id="notice" class="notice" role="status" aria-live="polite">请先用设备屏幕上的配对码连接。</div>
+
+  <section id="pairCard" class="card pair-card" aria-labelledby="pairTitle">
+    <div class="pair-title">
+      <div class="icon-box">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="11" rx="3"/>
+          <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
+        </svg>
+      </div>
+      <h2 id="pairTitle">连接你的 S3 Media</h2>
+    </div>
+    <p class="hint">在设备 Setting 页开启 <b>Phone control</b>，输入屏幕显示的六位配对码。</p>
+    <form id="pairForm">
+      <label class="pin-label" for="pin">设备配对码</label>
+      <input id="pin" class="pin" type="text" inputmode="numeric" autocomplete="one-time-code"
+             pattern="[0-9]{6}" maxlength="6" placeholder="000000" required aria-describedby="pairHelp">
+      <button id="pairButton" class="primary" type="submit">配对并开始控制</button>
+    </form>
+    <p id="pairHelp" class="fine">配对码仅显示在设备上。每次开启生成新码，一次配对一台手机。</p>
+    <details class="details">
+      <summary>ESP32 正连着我的手机热点？</summary>
+      <p>保持热点开启，用本机浏览器访问设备显示的地址（包含 :8080）。部分手机限制热点客户端互访；若无法访问，可让两端连接同一路由器。</p>
+    </details>
+  </section>
+
+  <div id="dashboard" hidden>
+    <fieldset id="controls" disabled aria-label="设备控制">
+      <div class="layout">
+        <section class="card player" aria-labelledby="track">
+          <div class="card-top">
+            <span class="overline">NOW PLAYING</span>
+            <span id="playState" class="pill">未播放</span>
+          </div>
+          <div class="art" aria-hidden="true"></div>
+          <div class="track">
+            <h2 id="track">等待设备状态</h2>
+            <p id="trackHint">SD CARD · 本地音乐</p>
+          </div>
+          <div class="timeline">
+            <progress id="progress" value="0" max="1" aria-label="播放进度"></progress>
+            <div class="times"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
+          </div>
+          <div class="transport">
+            <button type="button" data-cmd="previous" aria-label="上一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14m12-14L8 12l10 7z"/></svg>
+            </button>
+            <button type="button" class="play" data-cmd="play" aria-label="播放">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4 12 8-12 8z"/></svg>
+            </button>
+            <button type="button" class="pause" data-cmd="pause" aria-label="暂停">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>
+            </button>
+            <button type="button" data-cmd="next" aria-label="下一首">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M6 5l10 7-10 7z"/></svg>
+            </button>
+          </div>
+          <div class="volume-row">
+            <div class="volume-label">
+              <label for="volume">扬声器音量</label>
+              <output id="volumeValue" for="volume">—</output>
+            </div>
+            <input id="volume" type="range" min="0" max="100" value="0" aria-label="音量百分比">
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="feature-head">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="13" rx="3"/>
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/>
+              </svg>
+            </div>
+            <div><h2>说一声，就听见</h2><p>离线语音控制</p></div>
+          </div>
+          <p class="hint">开启麦克风，用四个简单指令控制音乐。声音只在设备本地处理。</p>
+          <div class="commands"><span>播放</span><span>暂停</span><span>下一首</span><span>上一首</span></div>
+          <div class="feature-footer">
+            <span id="voiceState">麦克风已关闭</span>
+            <button type="button" id="voiceSwitch" class="switch" role="switch" aria-checked="false" aria-label="语音控制"></button>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="feature-head">
+            <div class="icon-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 7h4l2-3h6l2 3h4v13H3z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+            </div>
+            <div><h2>留住这一刻</h2><p id="captureCount">远程快门</p></div>
+          </div>
+          <p class="hint">先在 S3 Media 打开 Camera 页，开启预览即可实时查看取景。拍照仍保存到设备 SD 卡。</p>
+          <canvas id="preview" class="preview" width="320" height="240" hidden aria-label="设备摄像头实时画面"></canvas>
+          <p id="previewStatus" class="fine">预览已关闭</p>
+          <button id="previewToggle" class="small-button" type="button">开启实时预览</button>
+          <div class="feature-footer">
+            <span id="captureState">等待摄像头</span>
+            <button id="captureButton" class="small-button" type="button" data-cmd="capture">拍一张</button>
+          </div>
+        </section>
+      </div>
+
+      <section class="card upload-card">
+        <h2>传到设备 SD 卡</h2>
+        <p class="hint">音乐：MP3 / WAV / FLAC；照片：JPG / PNG / BMP；视频：MJPEG 编码的 AVI（不支持直接播放 MP4 / MOV）。每个文件最大 128 MiB，同名文件不会覆盖。</p>
+        <input id="uploadFile" type="file" accept=".mp3,.wav,.flac,.jpg,.jpeg,.png,.bmp,.avi" aria-label="选择上传文件">
+        <button id="uploadButton" class="small-button" type="button">上传文件</button>
+        <progress id="uploadProgress" max="100" value="0" aria-label="上传进度"></progress>
+        <p id="uploadStatus" class="fine" role="status">上传后加入对应媒体目录。每类最多显示 40 项；视频播放期间，列表更新可能延后。</p>
+      </section>
+    </fieldset>
+
+    <div class="device-row">
+      <div><strong>ESP32-S3 Media</strong><p id="endpoint"></p></div>
+      <button id="disconnect" type="button" class="link-button">退出配对</button>
+    </div>
+    <p class="fine">使用可信的 Wi-Fi / 热点。本地 HTTP 连接不加密；外放声音可能影响语音识别。</p>
+  </div>
+
+  <footer>
+    <span>S3 Media / PERSONAL DEVICE CONTROL</span>
+    <span>本地连接 · 无需云端</span>
+  </footer>
 </div>
 <script>
 'use strict';
-const $=id=>document.getElementById(id);
-let previewOn=false,previewLoading=false,previewController=null,uploading=false;
-let token='',online=false,busy=false,polling=false,volumeEditing=false,last=null,timer=null;
-try{token=sessionStorage.getItem('s3media-token')||''}catch{}
-const labels={play:'播放',pause:'暂停',next:'下一首',previous:'上一首',capture:'拍照',voice_on:'开启语音',voice_off:'关闭语音'};
-function message(text,error=false){$('notice').textContent=text;$('notice').classList.toggle('error',error)}
-function connection(ok){online=ok;$('badge').classList.toggle('online',ok);$('connection').textContent=ok?'设备已连接':token?'连接中断':'等待配对';$('controls').disabled=!ok||busy}
-function saveToken(value){if(!value)stopPreview();token=value;try{value?sessionStorage.setItem('s3media-token',value):sessionStorage.removeItem('s3media-token')}catch{}}
-function pairedView(){const paired=Boolean(token);$('pairCard').hidden=paired;$('dashboard').hidden=!paired;$('endpoint').textContent=location.host;connection(false)}
-async function request(path,body,authenticated=true,extraHeaders={}){const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),4000);try{const headers={...extraHeaders};if(authenticated)headers.Authorization='Bearer '+token;if(body!==undefined)headers['Content-Type']=body instanceof Blob?'application/octet-stream':'text/plain';const r=await fetch(path,{method:body===undefined?'GET':'POST',headers,body,signal:controller.signal,cache:'no-store'});const data=await r.json();if(!r.ok){const e=new Error(data.error||'request_failed');e.status=r.status;throw e}return data}finally{clearTimeout(timeout)}}
-function time(ms){const sec=Math.max(0,Math.floor(ms/1000));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
-function render(s){const previous=last;last=s;$('playState').textContent=s.state===1?'正在播放':s.state===2?'已暂停':'待播放';$('track').textContent=s.tracks?'曲目 '+String(s.track).padStart(2,'0')+' / '+String(s.tracks).padStart(2,'0'):'还没有可播放的音乐';$('trackHint').textContent=s.sd_ready?'SD CARD · 本地音乐':'未检测到 SD 卡';$('elapsed').textContent=time(s.position_ms);$('duration').textContent=time(s.duration_ms);$('progress').max=Math.max(1,s.duration_ms);$('progress').value=Math.min(Math.max(0,s.position_ms),Math.max(1,s.duration_ms));if(!volumeEditing){$('volume').value=s.volume;$('volumeValue').textContent=s.volume+'%'}$('voiceSwitch').setAttribute('aria-checked',String(s.voice_enabled));$('voiceState').textContent=['麦克风已关闭','正在启动…','正在聆听','正在关闭…','语音出错，请重试'][s.voice_state]||'语音状态未知';$('captureButton').disabled=s.capture_busy||!s.sd_ready||!s.camera_ready;$('captureState').textContent=s.capture_busy?'正在保存…':s.camera_ready?'摄像头已就绪':'请在设备打开 Camera';$('captureCount').textContent='本次已保存 '+s.capture_count+' 张';if(previous&&s.capture_seq!==previous.capture_seq)message(s.capture_error?'照片保存失败，请检查 SD 卡。':'照片已保存到设备 SD 卡。',Boolean(s.capture_error));if(previous&&s.voice_state===4&&previous.voice_state!==4)message('语音启动或采集失败，请在设备检查模型与麦克风。',true)}
-function handleFailure(e){connection(false);if(e.status===401){saveToken('');last=null;pairedView();message('配对已失效，请在设备重新开启 Phone control。',true)}else message('暂时连不上 S3 Media。请保持热点 / Wi-Fi 开启，正在尝试恢复。',true)}
-async function poll(){if(!token||polling||document.hidden||busy||uploading)return;polling=true;const session=token;try{const s=await request('/api/status');if(token!==session)return;const recovering=!online;connection(true);if(recovering)message('已连接。每次操作后会同步设备的实际状态。');render(s)}catch(e){if(token===session)handleFailure(e)}finally{polling=false}}
-async function send(command){if(!online||busy)return;busy=true;const session=token;$('controls').disabled=true;try{await request('/api/command',command);if(token!==session)return;message(command==='capture'?'拍照请求已接收，等待保存结果。':(labels[command]||'音量调整')+'请求已接收。')}catch(e){if(token!==session)return;if(e.status===409)message('设备暂不可用或正在忙，请检查 SD 卡；拍照需先打开 Camera 页。',true);else if(e.status===400)message('指令未被设备接受，请刷新页面后重试。',true);else handleFailure(e)}finally{busy=false;$('controls').disabled=!online;if(token===session)await poll()}}
 
-let previewImage=null;
-const expand5=Array.from({length:32},(_,i)=>Math.round(i*255/31));
-const expand6=Array.from({length:64},(_,i)=>Math.round(i*255/63));
-function stopPreview(){previewOn=false;previewController?.abort();previewImage=null;$('preview').hidden=true;$('previewToggle').textContent='开启实时预览';$('previewStatus').textContent='预览已关闭'}
-async function previewFrame(){
- if(!previewOn||previewLoading||!online||!token||document.hidden||busy||uploading)return;
- previewLoading=true;const session=token;const controller=new AbortController();previewController=controller;
- const timeout=setTimeout(()=>controller.abort(),4000);
- try{
-  const r=await fetch('/api/camera/frame',{headers:{Authorization:'Bearer '+session},signal:controller.signal,cache:'no-store'});
-  if(r.status===401){const e=new Error('pair_required');e.status=401;throw e}
-  if(!r.ok)throw new Error('camera_not_ready');
-  const bytes=new Uint8Array(await r.arrayBuffer());
-  if(!previewOn||token!==session||document.hidden)return;
-  if(bytes.length!==320*240*2)throw new Error('invalid_frame');
-  const context=$('preview').getContext('2d');
-  previewImage??=context.createImageData(320,240);
-  const rgba=previewImage.data;
-  for(let i=0,j=0;i<bytes.length;i+=2,j+=4){const v=bytes[i]|bytes[i+1]<<8;rgba[j]=expand5[v>>11];rgba[j+1]=expand6[(v>>5)&63];rgba[j+2]=expand5[v&31];rgba[j+3]=255}
-  context.putImageData(previewImage,0,0);$('preview').hidden=false;$('previewStatus').textContent='实时取景 · 320 × 240';
- }catch(e){if(token===session&&previewOn){$('preview').hidden=true;$('previewStatus').textContent='等待画面，请保持设备 Camera 页打开…';if(e.status===401)handleFailure(e)}}
- finally{clearTimeout(timeout);previewLoading=false;if(previewController===controller)previewController=null}
+const $ = id => document.getElementById(id);
+const PREVIEW_HIDE_AFTER_ERRORS = 3;
+const UPLOAD_TIMEOUT_MS = 10000;
+
+let previewOn = false;
+let previewLoading = false;
+let previewController = null;
+let previewErrors = 0;
+let previewImage = null;
+let uploading = false;
+
+let token = '';
+let online = false;
+let busy = false;
+let polling = false;
+let volumeEditing = false;
+let last = null;
+
+try {
+  token = sessionStorage.getItem('s3media-token') || '';
+} catch {}
+
+const labels = {
+  play: '播放',
+  pause: '暂停',
+  next: '下一首',
+  previous: '上一首',
+  capture: '拍照',
+  voice_on: '开启语音',
+  voice_off: '关闭语音',
+};
+
+const expand5 = Array.from({ length: 32 }, (_, i) => Math.round(i * 255 / 31));
+const expand6 = Array.from({ length: 64 }, (_, i) => Math.round(i * 255 / 63));
+
+function message(text, error = false) {
+  $('notice').textContent = text;
+  $('notice').classList.toggle('error', error);
 }
-$('previewToggle').addEventListener('click',()=>{if(previewOn)stopPreview();else{previewOn=true;$('previewToggle').textContent='关闭实时预览';previewFrame()}});
-$('uploadButton').addEventListener('click',async()=>{
- if(!online||busy||uploading)return;
- const file=$('uploadFile').files?.[0];
- if(!file){message('请先选择音乐、视频或照片。',true);return}
- if(!/\.(mp3|wav|flac|jpg|jpeg|png|bmp|avi)$/i.test(file.name)||!file.size||file.size>128*1024*1024){message('请选择支持的格式，文件需为 1 字节至 128 MiB。MP4 / MOV 请先转为 MJPEG AVI。',true);return}
- uploading=true;previewController?.abort();$('uploadButton').disabled=true;$('uploadFile').disabled=true;$('disconnect').disabled=true;
- const session=token;let id='',complete=false;
- $('uploadProgress').value=0;$('uploadStatus').textContent='正在准备 SD 卡…';
- try{
-  const start=await request('/api/upload/start',JSON.stringify({name:file.name,size:file.size}));id=start.id;
-  if(!/^[0-9a-f]{16}$/.test(id)||start.chunk_size!==32768)throw new Error('invalid_upload_response');
-  for(let offset=0;offset<file.size;){
-   if(token!==session)throw new Error('pair_required');
-   const end=Math.min(file.size,offset+start.chunk_size);
-   const result=await request('/api/upload/chunk',file.slice(offset,end),true,{'X-Upload-Id':id,'X-Upload-Offset':String(offset)});
-   if(result.received!==end||result.done!==(end===file.size))throw new Error('invalid_upload_response');
-   offset=end;complete=result.done;
-   $('uploadProgress').value=Math.floor(offset/file.size*100);
-   $('uploadStatus').textContent=complete?'已保存到 SD 卡。'+(result.catalog_queued?'目录更新已排队；视频播放结束后生效，每类最多显示 40 项。':'目录暂忙，请重启设备后查看。'):'正在上传 '+file.name+' · '+$('uploadProgress').value+'%';
+
+function connection(ok) {
+  online = ok;
+  $('badge').classList.toggle('online', ok);
+  $('connection').textContent = ok ? '设备已连接' : token ? '连接中断' : '等待配对';
+  $('controls').disabled = !ok || busy || uploading;
+}
+
+function saveToken(value) {
+  if (!value) stopPreview();
+  token = value;
+  try {
+    if (value) sessionStorage.setItem('s3media-token', value);
+    else sessionStorage.removeItem('s3media-token');
+  } catch {}
+}
+
+function pairedView() {
+  const paired = Boolean(token);
+  $('pairCard').hidden = paired;
+  $('dashboard').hidden = !paired;
+  $('endpoint').textContent = location.host;
+  connection(false);
+}
+
+async function request(path, body, authenticated = true, extraHeaders = {}, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers = { ...extraHeaders };
+    if (authenticated) headers.Authorization = 'Bearer ' + token;
+    if (body !== undefined) {
+      headers['Content-Type'] = body instanceof Blob ? 'application/octet-stream' : 'text/plain';
+    }
+    const r = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers,
+      body,
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    let data = {};
+    try {
+      data = await r.json();
+    } catch {
+      if (r.ok) throw new Error('invalid_json');
+    }
+    if (!r.ok) {
+      const e = new Error((data && data.error) || 'request_failed');
+      e.status = r.status;
+      throw e;
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
   }
-  message('文件已完整保存到设备 SD 卡。');
- }catch(e){
-  const errors={file_exists:'设备已有同名文件，请重命名后上传。',upload_busy:'已有上传任务，请稍后再试。',sd_not_ready:'未检测到 SD 卡。',unsupported_name_format_or_size:'文件名、格式或大小不受支持（文件名最多 96 个 UTF-8 字节）。',sd_write_failed:'SD 卡写入失败，请检查剩余空间。',commit_failed:'文件保存失败，请检查 SD 卡。'};
-  $('uploadStatus').textContent=errors[e.message]||'上传中断，未确认保存成功。请检查连接及设备文件后重试。';message($('uploadStatus').textContent,true);
-  if(e.status===401)handleFailure(e);
- }finally{
-  if(id&&!complete&&token===session){try{await request('/api/upload/cancel','',true,{'X-Upload-Id':id})}catch{}}
-  uploading=false;$('uploadButton').disabled=false;$('uploadFile').disabled=false;$('disconnect').disabled=false;if(token===session)await poll();
- }
+}
+
+function time(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
+
+function render(s) {
+  const previous = last;
+  last = s;
+  $('playState').textContent = s.state === 1 ? '正在播放' : s.state === 2 ? '已暂停' : '待播放';
+  $('track').textContent = s.tracks
+    ? '曲目 ' + String(s.track).padStart(2, '0') + ' / ' + String(s.tracks).padStart(2, '0')
+    : '还没有可播放的音乐';
+  $('trackHint').textContent = s.sd_ready ? 'SD CARD · 本地音乐' : '未检测到 SD 卡';
+  $('elapsed').textContent = time(s.position_ms);
+  $('duration').textContent = time(s.duration_ms);
+  $('progress').max = Math.max(1, s.duration_ms);
+  $('progress').value = Math.min(Math.max(0, s.position_ms), Math.max(1, s.duration_ms));
+  if (!volumeEditing) {
+    $('volume').value = s.volume;
+    $('volumeValue').textContent = s.volume + '%';
+  }
+  $('voiceSwitch').setAttribute('aria-checked', String(s.voice_enabled));
+  $('voiceState').textContent = [
+    '麦克风已关闭', '正在启动…', '正在聆听', '正在关闭…', '语音出错，请重试',
+  ][s.voice_state] || '语音状态未知';
+  $('captureButton').disabled = s.capture_busy || !s.sd_ready || !s.camera_ready;
+  $('captureState').textContent = s.capture_busy
+    ? '正在保存…'
+    : s.camera_ready ? '摄像头已就绪' : '请在设备打开 Camera';
+  $('captureCount').textContent = '本次已保存 ' + s.capture_count + ' 张';
+  if (previous && s.capture_seq !== previous.capture_seq) {
+    message(
+      s.capture_error ? '照片保存失败，请检查 SD 卡。' : '照片已保存到设备 SD 卡。',
+      Boolean(s.capture_error),
+    );
+  }
+  if (previous && s.voice_state === 4 && previous.voice_state !== 4) {
+    message('语音启动或采集失败，请在设备检查模型与麦克风。', true);
+  }
+}
+
+function handleFailure(e) {
+  connection(false);
+  if (e.status === 401) {
+    saveToken('');
+    last = null;
+    pairedView();
+    message('配对已失效，请在设备重新开启 Phone control。', true);
+  } else {
+    message('暂时连不上 S3 Media。请保持热点 / Wi-Fi 开启，正在尝试恢复。', true);
+  }
+}
+
+async function poll() {
+  if (!token || polling || document.hidden || busy || uploading) return;
+  polling = true;
+  const session = token;
+  try {
+    const s = await request('/api/status');
+    if (token !== session) return;
+    const recovering = !online;
+    connection(true);
+    if (recovering) message('已连接。每次操作后会同步设备的实际状态。');
+    render(s);
+  } catch (e) {
+    if (token === session) handleFailure(e);
+  } finally {
+    polling = false;
+  }
+}
+
+async function send(command) {
+  if (!online || busy || uploading) return;
+  busy = true;
+  const session = token;
+  $('controls').disabled = true;
+  try {
+    await request('/api/command', command);
+    if (token !== session) return;
+    message(
+      command === 'capture'
+        ? '拍照请求已接收，等待保存结果。'
+        : (labels[command] || '音量调整') + '请求已接收。',
+    );
+  } catch (e) {
+    if (token !== session) return;
+    if (e.status === 409) {
+      message('设备暂不可用或正在忙，请检查 SD 卡；拍照需先打开 Camera 页。', true);
+    } else if (e.status === 400) {
+      message('指令未被设备接受，请刷新页面后重试。', true);
+    } else {
+      handleFailure(e);
+    }
+  } finally {
+    busy = false;
+    $('controls').disabled = !online || uploading;
+    if (token === session) await poll();
+  }
+}
+
+function stopPreview() {
+  previewOn = false;
+  previewErrors = 0;
+  previewController?.abort();
+  previewImage = null;
+  $('preview').hidden = true;
+  $('previewToggle').textContent = '开启实时预览';
+  $('previewStatus').textContent = '预览已关闭';
+}
+
+async function previewFrame() {
+  if (!previewOn || previewLoading || !online || !token || document.hidden || busy || uploading) return;
+  previewLoading = true;
+  const session = token;
+  const controller = new AbortController();
+  previewController = controller;
+  const timeout = setTimeout(() => controller.abort(), 4000);
+  try {
+    const r = await fetch('/api/camera/frame', {
+      headers: { Authorization: 'Bearer ' + session },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (r.status === 401) {
+      const e = new Error('pair_required');
+      e.status = 401;
+      throw e;
+    }
+    if (!r.ok) throw new Error('camera_not_ready');
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (!previewOn || token !== session || document.hidden) return;
+    if (bytes.length !== 320 * 240 * 2) throw new Error('invalid_frame');
+    const context = $('preview').getContext('2d');
+    previewImage ??= context.createImageData(320, 240);
+    const rgba = previewImage.data;
+    for (let i = 0, j = 0; i < bytes.length; i += 2, j += 4) {
+      const v = bytes[i] | (bytes[i + 1] << 8);
+      rgba[j] = expand5[v >> 11];
+      rgba[j + 1] = expand6[(v >> 5) & 63];
+      rgba[j + 2] = expand5[v & 31];
+      rgba[j + 3] = 255;
+    }
+    context.putImageData(previewImage, 0, 0);
+    previewErrors = 0;
+    $('preview').hidden = false;
+    $('previewStatus').textContent = '实时取景 · 320 × 240';
+  } catch (e) {
+    if (token === session && previewOn) {
+      if (e.status === 401) {
+        handleFailure(e);
+      } else {
+        previewErrors += 1;
+        if (previewErrors >= PREVIEW_HIDE_AFTER_ERRORS) {
+          $('preview').hidden = true;
+          $('previewStatus').textContent = '等待画面，请保持设备 Camera 页打开…';
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timeout);
+    previewLoading = false;
+    if (previewController === controller) previewController = null;
+  }
+}
+
+$('previewToggle').addEventListener('click', () => {
+  if (previewOn) {
+    stopPreview();
+  } else {
+    previewOn = true;
+    previewErrors = 0;
+    $('previewToggle').textContent = '关闭实时预览';
+    previewFrame();
+  }
 });
 
-$('pairForm').addEventListener('submit',async e=>{e.preventDefault();const pin=$('pin').value.trim();if(!/^\d{6}$/.test(pin)){message('请输入设备显示的六位数字。',true);return}$('pairButton').disabled=true;try{const r=await request('/api/pair',pin,false);if(!/^[0-9a-f]{32}$/.test(r.token))throw new Error('invalid_token');saveToken(r.token);$('pin').value='';pairedView();await poll()}catch(e){message(e.status===429?'尝试次数过多，请等待 60 秒再试。':e.status===409?'设备已配对或未开启，请在设备关闭再开启 Phone control。':e.status===403?'配对码不正确，请核对设备屏幕。':'连接失败，请检查设备地址与热点。',true)}finally{$('pairButton').disabled=false}});
-document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.cmd)));
-$('voiceSwitch').addEventListener('click',()=>{if(last)send(last.voice_enabled?'voice_off':'voice_on')});
-$('volume').addEventListener('input',()=>{volumeEditing=true;$('volumeValue').textContent=$('volume').value+'%'});
-$('volume').addEventListener('change',()=>{volumeEditing=false;send('volume='+$('volume').value)});
-$('volume').addEventListener('blur',()=>{volumeEditing=false});
-$('disconnect').addEventListener('click',()=>{saveToken('');last=null;pairedView();message('已退出。再次配对请在设备关闭再开启 Phone control；正在播放的音乐和语音开关不受影响。')});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
-pairedView();poll();timer=setInterval(poll,1500);setInterval(previewFrame,350);
+$('uploadButton').addEventListener('click', async () => {
+  if (!online || busy || uploading) return;
+  const file = $('uploadFile').files?.[0];
+  if (!file) {
+    message('请先选择音乐、视频或照片。', true);
+    return;
+  }
+  if (!/\.(mp3|wav|flac|jpg|jpeg|png|bmp|avi)$/i.test(file.name) || !file.size || file.size > 128 * 1024 * 1024) {
+    message('请选择支持的格式，文件需为 1 字节至 128 MiB。MP4 / MOV 请先转为 MJPEG AVI。', true);
+    return;
+  }
+  uploading = true;
+  previewController?.abort();
+  $('controls').disabled = true;
+  $('uploadButton').disabled = true;
+  $('uploadFile').disabled = true;
+  $('disconnect').disabled = true;
+  const session = token;
+  let id = '';
+  let complete = false;
+  $('uploadProgress').value = 0;
+  $('uploadStatus').textContent = '正在准备 SD 卡…';
+  try {
+    const start = await request(
+      '/api/upload/start',
+      JSON.stringify({ name: file.name, size: file.size }),
+      true,
+      {},
+      UPLOAD_TIMEOUT_MS,
+    );
+    id = start.id;
+    if (!/^[0-9a-f]{16}$/.test(id) || start.chunk_size !== 32768) {
+      throw new Error('invalid_upload_response');
+    }
+    for (let offset = 0; offset < file.size;) {
+      if (token !== session) throw new Error('pair_required');
+      const end = Math.min(file.size, offset + start.chunk_size);
+      const result = await request(
+        '/api/upload/chunk',
+        file.slice(offset, end),
+        true,
+        { 'X-Upload-Id': id, 'X-Upload-Offset': String(offset) },
+        UPLOAD_TIMEOUT_MS,
+      );
+      if (result.received !== end || result.done !== (end === file.size)) {
+        throw new Error('invalid_upload_response');
+      }
+      offset = end;
+      complete = result.done;
+      $('uploadProgress').value = Math.floor(offset / file.size * 100);
+      $('uploadStatus').textContent = complete
+        ? '已保存到 SD 卡。' + (result.catalog_queued
+            ? '目录更新已排队；视频播放结束后生效，每类最多显示 40 项。'
+            : '目录暂忙，请重启设备后查看。')
+        : '正在上传 ' + file.name + ' · ' + $('uploadProgress').value + '%';
+    }
+    message('文件已完整保存到设备 SD 卡。');
+  } catch (e) {
+    const errors = {
+      file_exists: '设备已有同名文件，请重命名后上传。',
+      upload_busy: '已有上传任务，请稍后再试。',
+      sd_not_ready: '未检测到 SD 卡。',
+      unsupported_name_format_or_size: '文件名、格式或大小不受支持（文件名最多 96 个 UTF-8 字节）。',
+      sd_write_failed: 'SD 卡写入失败，请检查剩余空间。',
+      commit_failed: '文件保存失败，请检查 SD 卡。',
+    };
+    $('uploadStatus').textContent = errors[e.message] || '上传中断，未确认保存成功。请检查连接及设备文件后重试。';
+    message($('uploadStatus').textContent, true);
+    if (e.status === 401) handleFailure(e);
+  } finally {
+    if (id && !complete && token === session) {
+      try {
+        await request('/api/upload/cancel', '', true, { 'X-Upload-Id': id });
+      } catch {}
+    }
+    uploading = false;
+    $('uploadButton').disabled = false;
+    $('uploadFile').disabled = false;
+    $('disconnect').disabled = false;
+    $('controls').disabled = !online || busy;
+    if (token === session) await poll();
+  }
+});
+
+$('pairForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pin = $('pin').value.trim();
+  if (!/^\d{6}$/.test(pin)) {
+    message('请输入设备显示的六位数字。', true);
+    return;
+  }
+  $('pairButton').disabled = true;
+  try {
+    const r = await request('/api/pair', pin, false);
+    if (!/^[0-9a-f]{32}$/.test(r.token)) throw new Error('invalid_token');
+    saveToken(r.token);
+    $('pin').value = '';
+    pairedView();
+    await poll();
+  } catch (err) {
+    message(
+      err.status === 429 ? '尝试次数过多，请等待 60 秒再试。'
+        : err.status === 409 ? '设备已配对或未开启，请在设备关闭再开启 Phone control。'
+        : err.status === 403 ? '配对码不正确，请核对设备屏幕。'
+        : '连接失败，请检查设备地址与热点。',
+      true,
+    );
+  } finally {
+    $('pairButton').disabled = false;
+  }
+});
+
+document.querySelectorAll('[data-cmd]').forEach(b => {
+  b.addEventListener('click', () => send(b.dataset.cmd));
+});
+$('voiceSwitch').addEventListener('click', () => {
+  if (last) send(last.voice_enabled ? 'voice_off' : 'voice_on');
+});
+$('volume').addEventListener('input', () => {
+  volumeEditing = true;
+  $('volumeValue').textContent = $('volume').value + '%';
+});
+$('volume').addEventListener('change', () => {
+  volumeEditing = false;
+  send('volume=' + $('volume').value);
+});
+$('volume').addEventListener('blur', () => {
+  volumeEditing = false;
+});
+$('disconnect').addEventListener('click', () => {
+  saveToken('');
+  last = null;
+  pairedView();
+  message('已退出。再次配对请在设备关闭再开启 Phone control；正在播放的音乐和语音开关不受影响。');
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) poll();
+});
+
+pairedView();
+poll();
+setInterval(poll, 1500);
+setInterval(previewFrame, 350);
 </script>
-</body></html>
+</body>
+</html>
