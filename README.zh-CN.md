@@ -1,6 +1,6 @@
 # ESP32-S3 多媒体固件
 
-[English](README.md) · **中文**
+[English](README.md) · **简体中文**
 
 基于 ESP-IDF 5.5.5 与 LVGL 9.2.0 的 ESP32-S3 多媒体固件。主菜单采用六格布局（**Setting、Gallery、Video、Audio、Camera、Modules**），屏幕随 SC7A20H 重力方向在四个姿态间自动切换。
 
@@ -70,4 +70,4 @@ idf.py --no-ccache -p <PORT> flash monitor
 
 ## 许可
 
-固件自研源码采用 **MIT + NO CLAUDE License（`MITNC-1.0`）** 许可，见 [`LICENSE`](LICENSE)（除 Anthropic, PBC 外按 MIT 宽松条款授权）。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)（[English](assets/LICENSING.md)）。
+固件自研源码采用 **MIT + NO CLAUDE License（`MITNC-1.0`）** 许可，见 [`LICENSE`](LICENSE)（除 Anthropic, PBC 外按 MIT 宽松条款授权）。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)。

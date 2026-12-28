@@ -1,6 +1,6 @@
 # ESP32-S3 Media
 
-**English** · [中文](README.zh-CN.md)
+**English** · [简体中文](README.zh-CN.md)
 
 Multimedia firmware for ESP32-S3, built on ESP-IDF 5.5.5 and LVGL 9.2.0. Six menu tiles open **Setting, Gallery, Video, Audio, Camera, and Modules**, with four-way orientation driven by the SC7A20H accelerometer.
 
@@ -41,7 +41,7 @@ Topic handbooks are maintained in Chinese as a single source of truth alongside 
 - **ADRs**: [ADR 0001](docs/adr/0001-v4-ui-supersedes-cd-player.md), [ADR 0003](docs/adr/0003-phone-preview-and-media-upload.md)
 - **Host tests**: [`tests/README.md`](tests/README.md)
 
-Local chip and board PDFs reside in workspace `instruction/` (uncommitted); distilled hardware notes live in [`docs/器件.md`](docs/器件.md).
+Local chip and board PDFs reside in workspace `instruction/` (uncommitted); distilled hardware notes live in [the hardware components handbook](docs/器件.md).
 
 ## Build and Flash
 
@@ -52,8 +52,8 @@ idf.py --no-ccache build
 idf.py --no-ccache -p <PORT> flash monitor
 ```
 
-A full flash must include all four images (bootloader, partition table, app, and the `0x410000` speech model); see [`docs/烧录与验收.md`](docs/烧录与验收.md). Component dependencies are declared in [`main/idf_component.yml`](main/idf_component.yml) and per-component `idf_component.yml` manifests (`camera`, `media`, `voice_control`), and pinned in [`dependencies.lock`](dependencies.lock).
+A full flash must include all four images (bootloader, partition table, app, and the `0x410000` speech model); see [the flashing & acceptance handbook](docs/烧录与验收.md). Component dependencies are declared in [`main/idf_component.yml`](main/idf_component.yml) and per-component `idf_component.yml` manifests (`camera`, `media`, `voice_control`), and pinned in [`dependencies.lock`](dependencies.lock).
 
 ## License
 
-The firmware's own source code is under the **MIT + NO CLAUDE License (`MITNC-1.0`)** — see [`LICENSE`](LICENSE) (MIT-style permissive terms for everyone except Anthropic, PBC). Third-party decoders, bitmap fonts, and artwork carry separate licenses documented in [`assets/LICENSING.md`](assets/LICENSING.md) ([中文](assets/LICENSING.zh-CN.md)).
+The firmware's own source code is under the **MIT + NO CLAUDE License (`MITNC-1.0`)** — see [`LICENSE`](LICENSE) (MIT-style permissive terms for everyone except Anthropic, PBC). Third-party decoders, bitmap fonts, and artwork carry separate licenses documented in [`assets/LICENSING.md`](assets/LICENSING.md).
