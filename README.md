@@ -1,6 +1,6 @@
 # ESP32-S3 Media
 
-**English** · [简体中文](README.zh-CN.md)
+**English** · [Simplified Chinese](README.zh-CN.md)
 
 Multimedia firmware for ESP32-S3, built on ESP-IDF 5.5.5 and LVGL 9.2.0. Six menu tiles open **Setting, Gallery, Video, Audio, Camera, and Modules**, with four-way orientation driven by the SC7A20H accelerometer.
 

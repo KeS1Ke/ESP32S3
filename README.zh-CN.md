@@ -1,19 +1,19 @@
 # ESP32-S3 多媒体固件
 
-[English](README.md) · **简体中文**
+[英文版](README.md) · **简体中文**
 
-基于 ESP-IDF 5.5.5 与 LVGL 9.2.0 的 ESP32-S3 多媒体固件。主菜单采用六格布局（**Setting、Gallery、Video、Audio、Camera、Modules**），屏幕随 SC7A20H 重力方向在四个姿态间自动切换。
+基于 ESP-IDF 5.5.5 与 LVGL 9.2.0 的 ESP32-S3 多媒体固件。主菜单采用六格布局（**设置、图库、视频、音频、相机、模块**），屏幕随 SC7A20H 重力方向在四个姿态间自动切换。
 
 ## 功能概览
 
 | 页面 | 功能 |
 | --- | --- |
-| Setting | 设备端 Wi-Fi 配网、旋转与主题强调色设置、离线语音开关、手机控制（支持 **Scan QR** 扫码与 **Address mode**） |
-| Gallery | SD 卡图片全屏浏览、预取、缩放与删图 |
-| Video | AVI/MJPEG + PCM16 / MP3 音轨播放；K0 短按暂停/继续、K1/K2 调音量、长按 K0 + K1/K2 选片 |
-| Audio | SD 音乐（MP3/FLAC/WAV）播放、16 px 点阵滚动曲名、切歌与触摸音量条 |
-| Camera | GC0308 DVP 实时预览、预览方向开关与 JPEG 拍照存盘 |
-| Modules | 5 位模块掩码开关与 `APPLY & REBOOT`；关闭的图块在重启后隐藏并跳过对应启动步骤 |
+| 设置 | 设备端 Wi-Fi 配网、旋转与主题强调色设置、离线语音开关、手机控制（支持扫码和地址两种模式） |
+| 图库 | SD 卡图片全屏浏览、预取、缩放与删图 |
+| 视频 | AVI/MJPEG + PCM16 / MP3 音轨播放；K0 短按暂停/继续、K1/K2 调音量、长按 K0 + K1/K2 选片 |
+| 音频 | SD 音乐（MP3/FLAC/WAV）播放、16 px 点阵滚动曲名、切歌与触摸音量条 |
+| 相机 | GC0308 DVP 实时预览、预览方向开关与 JPEG 拍照存盘 |
+| 模块 | 5 位模块掩码开关与 「应用并重启」；关闭的图块在重启后隐藏并跳过对应启动步骤 |
 
 ## 启动链
 
@@ -24,9 +24,9 @@ flowchart LR
   app["app_main"] --> guard["resource_guard_boot_report"]
   guard --> set["settings_store_init / load"]
   set --> board["board_init(media_module)"]
-  board --> wifi["wifi_init — Setting 开启"]
+  board --> wifi["wifi_init — 设置开启"]
   wifi --> media["media_start — 任一媒体模块开启"]
-  media --> voice["voice_control_init — Audio 开启"]
+  media --> voice["voice_control_init — 音频开启"]
   voice --> remote["remote_control_init"]
   remote --> ui["ui_start"]
 ```
@@ -47,7 +47,7 @@ flowchart LR
 | [配网](docs/配网.md) | 设备端 Wi-Fi 扫描/连接流程与明文凭据安全边界 |
 | [手机控制](docs/手机控制.md) | 局域网 HTTP 控制台、配对令牌、指令白名单、实时取景与分块上传 |
 | [摄像头](docs/摄像头.md) | GC0308 HAL、预览变换、拍照存盘与待核项 |
-| [语音控制](docs/语音控制.md) | 离线 MultiNet6 语音状态机、模型分区与 Audio 模块门控 |
+| [语音控制](docs/语音控制.md) | 离线 MultiNet6 语音状态机、模型分区与音频模块门控 |
 | [资源生命周期](docs/资源生命周期.md) | 按需分配/回收边界、共享服务依赖与 `resource_guard` 准入 |
 | [器件](docs/器件.md) | 板载器件手册摘要、寄存器要点与待核对缺口 |
 | [构建与素材](docs/构建与素材.md) | 目标配置、分区表、嵌入素材与 `esp-sr` 空格路径兼容 |
@@ -70,4 +70,4 @@ idf.py --no-ccache -p <PORT> flash monitor
 
 ## 许可
 
-固件自研源码采用 **MIT + NO CLAUDE License（`MITNC-1.0`）** 许可，见 [`LICENSE`](LICENSE)（除 Anthropic, PBC 外按 MIT 宽松条款授权）。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)。
+固件自研源码采用 **MIT + NO CLAUDE 许可（`MITNC-1.0`）**，见 [`LICENSE`](LICENSE)（除 Anthropic, PBC 外按 MIT 宽松条款授权）。随仓库携带的第三方解码器、点阵字库与图像素材的独立许可与署名要求见 [`assets/LICENSING.zh-CN.md`](assets/LICENSING.zh-CN.md)。
