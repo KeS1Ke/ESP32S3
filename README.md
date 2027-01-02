@@ -1,48 +1,28 @@
-<h1 align="center">ESP32-S3 Media</h1>
+# ESP32-S3 Media
 
-<p align="center">
-  <strong>Play media from an SD card, browse photos and use your phone as a camera remote.</strong>
-</p>
+Standalone ESP32-S3 multimedia firmware built with ESP-IDF and LVGL 9: SD-card audio and video playback, camera capture and gallery, LAN phone shutter control, and offline voice commands.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/ESP--IDF%205.5.5-bf4938" alt="ESP-IDF 5.5.5" />
-  <img src="https://img.shields.io/badge/LVGL%209.2.0-2675ad" alt="LVGL 9.2.0" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/MITNC--1.0-555" alt="MITNC-1.0" /></a>
-</p>
+`ESP-IDF 5.5.5` · `LVGL 9.2.0` · `ESP32-S3R8` · [MITNC-1.0](LICENSE) · **English** · [Simplified Chinese](README.zh-CN.md)
 
-<p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">Simplified Chinese</a>
-</p>
+![Functional overview of media playback, camera, and phone control](docs/media-en.svg)
 
-<p align="center">
-  <a href="#on-the-device">On the device</a> · <a href="#first-boot">First boot</a> · <a href="#phone-and-voice-controls">Phone and voice controls</a> · <a href="#faq">FAQ</a> · <a href="GUIDE.md">Guide</a>
-</p>
+*Illustrated overview of on-device apps and LAN phone control.*
 
-![Media playback, camera and local phone controls](docs/media-en.svg)
+## Target hardware
 
-## On the device
+Board peripherals and pinouts differ across ESP32-S3 boards. Verify your schematic against [board wiring](docs/%E6%9D%BF%E7%BA%A7.md) and [component specs](docs/%E5%99%A8%E4%BB%B6.md) before flashing.
 
-The home screen opens Settings, Gallery, Video, Audio, Camera and Modules. An SC7A20H accelerometer supplies orientation data so the display and touch coordinates can follow four rotations.
+| Subsystem | Device | Bus / Notes |
+| --- | --- | --- |
+| MCU & Memory | ESP32-S3R8 + BY25Q128ES | 8 MB OSPI PSRAM, 16 MB Flash |
+| Display & Touch | ST7789VW (240×320) + CHSC5432 | SPI2 (shared with SD) · I²C0 `0x2E` |
+| Camera | GC0308 (QVGA RGB565) | DVP parallel · SCCB `0x21` |
+| Audio & Mic | ES8311 + NS4150B + ES7210 | I²S0 + I²C0 (`0x18` / `0x40`) |
+| Sensor & IO | SC7A20H + AW9523 | 4-way rotation (`0x19`) · power, reset & keys (`0x59`) |
 
-### Play music and video
+## Build, flash, and SD layout
 
-Audio plays MP3, FLAC and WAV tracks with scrolling titles and a touch volume slider. Video accepts AVI files with MJPEG video and PCM16 or MP3 audio.
-
-| During video playback | Controls |
-| --- | --- |
-| Pause or resume | Tap `K0` |
-| Change volume | Press `K1` or `K2` |
-| Switch clips | Hold `K0` and press `K1` or `K2` |
-
-### Take a photo
-
-Insert an SD card and open Camera for a live GC0308 preview. Adjust the preview orientation, take a picture and open Gallery to view the saved JPEG full screen or zoom in.
-
-## First boot
-
-Compare your display, touch, camera and SD connections with the [board wiring](docs/%E6%9D%BF%E7%BA%A7.md). This build targets an ST7789 display and a CHSC5432 touch controller. Boards with the same ESP32-S3 chip can have different peripherals and pin assignments.
-
-Create these folders at the root of the card. For a first check, put one photo and one song on the card and open them from Gallery and Audio.
+Create three folders at the root of the SD card and add at least one song and one photo for a first check:
 
 ```text
 MUSIC/
@@ -53,37 +33,36 @@ VIDEO/
   clip.avi
 ```
 
-From the repository root in an ESP-IDF PowerShell session, replace `<PORT>` with your board's serial port.
+From the repository root in an ESP-IDF PowerShell session (replace `<PORT>` with your board's serial port):
 
 ```powershell
 idf.py --no-ccache build
 idf.py --no-ccache -p <PORT> flash monitor
 ```
 
-A complete flash includes the bootloader, partition table, application and speech model at `0x410000`. See the [flashing checklist](docs/%E7%83%A7%E5%BD%95%E4%B8%8E%E9%AA%8C%E6%94%B6.md).
+A complete flash writes the bootloader, partition table, application, and the speech model at `0x410000`. See the [flashing checklist](docs/%E7%83%A7%E5%BD%95%E4%B8%8E%E9%AA%8C%E6%94%B6.md).
 
-## Phone and voice controls
+## On-device apps and controls
 
-**Use your phone as a shutter.** Join the same trusted network and enable `HTTP :8080` in Settings. Scan the QR code or enter the device address, then type the six-digit code shown on the screen. Keep Camera open for the [browser preview and shutter](docs/%E6%89%8B%E6%9C%BA%E6%8E%A7%E5%88%B6.md). Turning off the service revokes the pairing token. The service starts disabled after a reboot.
+The home screen exposes **Settings**, **Gallery**, **Video**, **Audio**, **Camera**, and **Modules**. The SC7A20H accelerometer rotates display and touch coordinates across all four orientations.
 
-**Skip tracks offline.** Enable voice control for four spoken Mandarin commands covering play, pause, previous and next. The [speech component](components/voice_control) recognizes commands on the device without uploading audio or saving it to the card.
+- **Audio & Video**: Audio plays MP3, FLAC, and WAV with scrolling titles and a touch volume slider. Video plays AVI files containing MJPEG video and PCM16 or MP3 audio.
 
-## FAQ
+| Video playback action | Hardware key |
+| --- | --- |
+| Pause / resume | Tap `K0` |
+| Volume up / down | Press `K1` or `K2` |
+| Previous / next clip | Hold `K0` + press `K1` or `K2` |
 
-<details>
-<summary><strong>Why is a tile missing?</strong></summary>
+- **Camera & Gallery**: Insert an SD card and open **Camera** for a live GC0308 preview, adjust orientation, capture JPEGs, and inspect or zoom saved photos in **Gallery**.
+- **LAN phone remote**: Join the same trusted network and enable `HTTP :8080` in **Settings**. Scan the QR code or open the device address, enter the six-digit on-screen pairing code, and keep **Camera** open for [browser preview and shutter control](docs/%E6%89%8B%E6%9C%BA%E6%8E%A7%E5%88%B6.md). Disabling the service revokes the token; it starts disabled after every reboot.
+- **Offline voice control**: Enable voice control for four Mandarin playback commands (play, pause, previous, next). Recognition runs locally via [`components/voice_control`](components/voice_control) without uploading audio or writing recordings to the SD card.
 
-Check Modules, apply your selection and reboot. Disabled modules skip their startup steps. Voice control requires Audio to be enabled.
+## Notes
 
-</details>
-
-<details>
-<summary><strong>Why does an AVI file fail to play?</strong></summary>
-
-Check the actual video and audio codecs. Files with the same extension can use different encodings. See the [media format guide](docs/%E5%AA%92%E4%BD%93.md).
-
-</details>
+- **Missing home tile**: Open **Modules**, apply your selection, and reboot. Disabled modules skip startup initialization; voice control requires Audio to be enabled.
+- **AVI file fails to play**: Verify the underlying video and audio codecs—files sharing `.avi` can use unsupported encodings. See the [media format guide](docs/%E5%AA%92%E4%BD%93.md).
 
 ---
 
-[User and developer guide](GUIDE.md) · [Flashing checklist](docs/%E7%83%A7%E5%BD%95%E4%B8%8E%E9%AA%8C%E6%94%B6.md) · [Third-party licenses](assets/LICENSING.md) · [License](LICENSE)
+[User and developer guide](GUIDE.md) · [Board wiring](docs/%E6%9D%BF%E7%BA%A7.md) · [Flashing checklist](docs/%E7%83%A7%E5%BD%95%E4%B8%8E%E9%AA%8C%E6%94%B6.md) · [Third-party licenses](assets/LICENSING.md) · [License](LICENSE)
