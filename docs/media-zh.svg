@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 210" width="960" height="210" role="img">
+  <title>使用场景示意，播放音乐、拍摄照片、手机控制</title>
+  <defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#172949"/><stop offset="1" stop-color="#121729"/></linearGradient></defs>
+  <rect width="960" height="210" rx="20" fill="url(#bg)"/>
+  <g font-family="Segoe UI,Microsoft YaHei,sans-serif">
+    <g transform="translate(18 18)">
+      <rect width="304" height="174" rx="13" fill="#101c30" stroke="#344260"/>
+      <path d="M2 11v4M7 6v14M12 2v22M17 8v10M22 5v16" transform="translate(20 21)" stroke="#7fe6cc" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="58" y="42" font-size="19" font-weight="600" fill="#7fe6cc">本地播放</text>
+      <text x="20" y="91" font-size="22" font-weight="600" fill="#f3f7ff">从 SD 卡选歌</text>
+      <text x="20" y="131" font-size="17" fill="#c0cee2">MP3 · FLAC · WAV</text>
+    </g>
+    <g transform="translate(328 18)">
+      <rect width="304" height="174" rx="13" fill="#101c30" stroke="#344260"/>
+      <path d="M2 7h5l2-4h8l2 4h5v15H2ZM18 14a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z" transform="translate(20 21)" stroke="#ffce88" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="58" y="42" font-size="19" font-weight="600" fill="#ffce88">相机取景</text>
+      <text x="20" y="91" font-size="22" font-weight="600" fill="#f3f7ff">拍照保存到卡上</text>
+      <text x="20" y="131" font-size="17" fill="#c0cee2">GC0308 · JPEG</text>
+    </g>
+    <g transform="translate(638 18)">
+      <rect width="304" height="174" rx="13" fill="#101c30" stroke="#344260"/>
+      <path d="M6 2h14v22H6ZM12 20h2" transform="translate(20 21)" stroke="#8fc5ff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="58" y="42" font-size="19" font-weight="600" fill="#8fc5ff">手机控制</text>
+      <text x="20" y="91" font-size="22" font-weight="600" fill="#f3f7ff">浏览器远程快门</text>
+      <text x="20" y="131" font-size="17" fill="#c0cee2">局域网 · 六位配对码</text>
+    </g>
+  </g>
+</svg>
